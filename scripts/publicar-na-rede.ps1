@@ -51,8 +51,20 @@ Write-Host "== AFM HSA: publicando a versao $versao em $Destino ==" -ForegroundC
 # 1) Compila o programa (janela + servidor), auto-contido: os PCs nao precisam de .NET
 Write-Host "`n[1/5] Compilando o programa..." -ForegroundColor Yellow
 $pastaApp = "$raiz\out\app\$versao"
+
+# O terminal do VS Code (extensao C# Dev Kit) poe no build uma tarefa dela que
+# precisa do .NET 10 e derruba a compilacao ("WriteProjectDataSliceTask ...
+# System.Runtime 10.0.0.0"). A publicacao nao precisa disso: tira do ambiente
+# desta janela as variaveis que apontam para a extensao.
+Get-ChildItem Env: | Where-Object { $_.Value -match 'ms-dotnettools|csdevkit' -and $_.Name -ne 'PATH' -and $_.Name -ne 'Path' } | ForEach-Object {
+    Write-Host "  (ignorando $($_.Name), da extensao do VS Code)" -ForegroundColor DarkGray
+    Remove-Item "Env:\$($_.Name)" -ErrorAction SilentlyContinue
+}
+dotnet build-server shutdown 2>&1 | Out-Null
+
 dotnet publish "$raiz\desktop\AfmHsa.Desktop.csproj" -c Release -r win-x64 `
-    --self-contained true -p:PublishReadyToRun=true -o "$pastaApp"
+    --self-contained true -p:PublishReadyToRun=true -o "$pastaApp" `
+    -nodeReuse:false --disable-build-servers
 if ($LASTEXITCODE -ne 0) { Parar 'Falha ao compilar o programa - os detalhes estao acima e em scripts\publicar.log.' }
 
 # As telas, os modelos (Word e pricing), o mapa e a base de municipios: o
