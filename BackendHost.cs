@@ -121,6 +121,7 @@ public static class BackendHost
         }
         // o relatório semanal das propostas: sai toda sexta pelo Outlook do computador com o sistema aberto
         builder.Services.AddScoped<RelatorioSemanalRepository>();
+        builder.Services.AddScoped<TiposDeItemRepository>();
         builder.Services.AddSingleton<RelatorioSemanalService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<RelatorioSemanalService>());
         // Parâmetros da planilha de custos de importação (padrão: versão 02/03/2022);
@@ -143,6 +144,8 @@ public static class BackendHost
         var app = builder.Build();
         // os vendedores incluídos pelo "+" na proposta ficam na base, para todos
         ContatosHowden.UsarBase(new ContatosHowdenRepository(app.Services.GetRequiredService<ParquetStore>()));
+        // as NCMs cadastradas nos tipos de item (pré-aquecedor…) entram na lista de NCM e no IPI
+        ListasDaProposta.UsarTipos(new TiposDeItemRepository(app.Services.GetRequiredService<ParquetStore>()));
 
         // Popula o seed na primeira execução (hoje sem entidades — base nasce vazia).
         using (var scope = app.Services.CreateScope())

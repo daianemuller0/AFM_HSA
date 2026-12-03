@@ -363,9 +363,9 @@ public partial class NovaOferta
 
     // ---- o item novo: os mesmos campos dos itens ----
 
-    private CommercialOfferItem _novoItem = NovoItemVazio();
+    private CommercialOfferItem _novoItem = new() { Quantity = 1, Ncm = ListasDaProposta.NcmDeCompressor };
 
-    private static CommercialOfferItem NovoItemVazio() => new() { Quantity = 1, Ncm = ListasDaProposta.NcmPadrao() };
+    private CommercialOfferItem NovoItemVazio() => new() { Quantity = 1, Ncm = NcmDaProposta() };
 
     private void LimparNovoItem() => _novoItem = NovoItemVazio();
 
@@ -381,7 +381,7 @@ public partial class NovaOferta
         var item = Clonar(n);
         item.Id = ""; item.OfferId = "";
         if (string.IsNullOrWhiteSpace(item.Description)) item.Description = item.PartNumber;
-        if (string.IsNullOrWhiteSpace(item.Ncm)) item.Ncm = ListasDaProposta.NcmPadrao();
+        if (string.IsNullOrWhiteSpace(item.Ncm)) item.Ncm = NcmDaProposta();
         item.Quantity = Math.Max(item.Quantity, 1);
         var r = Ref(item.PartNumber);
         item.Nacionalizado = r.Nacionalizado; item.CustoReferencia = r.Custo; item.CustoData = r.CustoData;

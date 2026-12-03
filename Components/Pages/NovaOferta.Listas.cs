@@ -119,7 +119,7 @@ public partial class NovaOferta
         {
             it.EquipmentId = eq.Id;
             it.Modelo = ""; it.SerialNumber = ""; it.Tag = "";
-            if (string.IsNullOrWhiteSpace(it.Ncm)) it.Ncm = ListasDaProposta.NcmPadrao();
+            if (string.IsNullOrWhiteSpace(it.Ncm)) it.Ncm = NcmDaProposta();
             return;
         }
         it.EquipmentId = "";

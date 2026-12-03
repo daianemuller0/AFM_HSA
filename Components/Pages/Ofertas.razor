@@ -9,6 +9,9 @@
 
 <PageTitle>Propostas · AFM HSA</PageTitle>
 
+@{
+    var lista = Filtradas().ToList();
+}
 <div class="page-head">
     <div><h1>Propostas</h1><p class="subtitle">@_all.Count proposta(s) · Total @Fmt.Brl0(_all.Sum(o => o.TotalReais))@(_all.Any(o => Cambio.Converte(o)) ? " (em R$, pela taxa de cada proposta)" : "")</p></div>
     <div class="page-actions"><a class="btn-primary" href="/gerar-proposta">+ Gerar Proposta</a></div>
@@ -33,7 +36,7 @@
         @if (_verSobrescritas && _sobrescritas.Count > 0)
         {
             <table class="grid" style="margin-top:10px">
-                <thead><tr><th>Código</th><th>Rev.</th><th>Cliente</th><th>Data</th><th>Status</th><th class="right">Itens</th><th class="right">Valor total líquido</th><th>Gravada por cima</th><th></th></tr></thead>
+                <thead><tr><th>Código</th><th>Rev.</th><th>Cliente</th><th>Aplicador</th><th>Data</th><th>Status</th><th class="right">Itens</th><th class="right">Valor total líquido</th><th>Gravada por cima</th><th></th></tr></thead>
                 <tbody>
                     @foreach (var r in _sobrescritas)
                     {
@@ -64,6 +67,40 @@
 }
 else
 {
+    @* busca: cliente, aplicador (quem elaborou), número da proposta… e o período pela data da proposta *@
+    <div class="panel filtros filtros-propostas" role="search">
+        <label>Buscar
+            <input class="cell" type="search" placeholder="Cliente, aplicador, número da proposta, projeto ou pedido"
+                   @bind="_busca" @bind:event="oninput" />
+        </label>
+        <label>Aplicador
+            <select class="cell" @bind="_aplicador">
+                <option value="">Todos</option>
+                @foreach (var a in Aplicadores) { <option value="@a">@a</option> }
+            </select>
+        </label>
+        <label>Status
+            <select class="cell" @bind="_status">
+                <option value="">Todos</option>
+                <option value="elaboracao">Em elaboração</option>
+                <option value="enviada">Enviada</option>
+                <option value="consolidada">Consolidada</option>
+            </select>
+        </label>
+        <label>De
+            <input class="cell" type="date" @bind="_de" @bind:format="yyyy-MM-dd" />
+        </label>
+        <label>Até
+            <input class="cell" type="date" @bind="_ate" @bind:format="yyyy-MM-dd" />
+        </label>
+        <div class="filtros-acao">
+            <button class="btn-ghost" disabled="@(!Filtrando)" @onclick="LimparFiltros">Limpar filtros</button>
+        </div>
+    </div>
+    @if (Filtrando)
+    {
+        <p class="nota filtro-resumo">@lista.Count de @_all.Count proposta(s) · total @Fmt.Brl0(lista.Sum(o => o.TotalReais))</p>
+    }
     @if (_adm && _marcadas.Count > 0)
     {
         @* exclusão só do administrador, sempre com confirmação: apagar não tem volta *@
@@ -90,11 +127,15 @@ else
         <thead><tr>
             @if (_adm)
             {
-                <th style="width:28px"><input type="checkbox" title="Selecionar todas" checked="@(_marcadas.Count == _all.Count)" @onchange="MarcarTodas" /></th>
+                <th style="width:28px"><input type="checkbox" title="Selecionar todas" checked="@(lista.Count > 0 && lista.All(o => _marcadas.Contains(o.Id)))" @onchange="MarcarTodas" /></th>
             }
-            <th>Código</th><th>Rev.</th><th>Cliente</th><th>Data</th><th>Status</th><th class="right" title="Sem impostos, na moeda da proposta">Valor total líquido</th><th></th></tr></thead>
+            <th>Código</th><th>Rev.</th><th>Cliente</th><th>Aplicador</th><th>Data</th><th>Status</th><th class="right" title="Sem impostos, na moeda da proposta">Valor total líquido</th><th></th></tr></thead>
         <tbody>
-            @foreach (var o in _all)
+            @if (lista.Count == 0)
+            {
+                <tr><td colspan="@(_adm ? 9 : 8)" class="nota" style="text-align:center;padding:18px">Nenhuma proposta com esses filtros.</td></tr>
+            }
+            @foreach (var o in lista)
             {
                 <tr class="@(_marcadas.Contains(o.Id) ? "linha-marcada" : "")">
                     @if (_adm)
@@ -104,6 +145,7 @@ else
                     <td class="nowrap">@o.OfferCode @SeloDeNota(o)</td>
                     <td class="nowrap">@Consolidacao.Revisao(o)</td>
                     <td>@o.ClientName</td>
+                    <td class="nowrap">@o.PreparedBy</td>
                     <td class="nowrap">@Fmt.Date(o.OfferDate)</td>
                     <td class="nowrap">
                         @if (Consolidacao.Consolidada(o))
@@ -233,6 +275,47 @@ else
         finally { _recuperando = false; }
     }
 
+    // ---- filtros ----
+    private string _busca = "", _aplicador = "", _status = "";
+    private DateTime? _de, _ate;
+
+    private bool Filtrando => _busca.Trim().Length > 0 || _aplicador.Length > 0 || _status.Length > 0 || _de is not null || _ate is not null;
+
+    private void LimparFiltros() { _busca = _aplicador = _status = ""; _de = _ate = null; }
+
+    private IEnumerable<string> Aplicadores => _all.Select(o => o.PreparedBy.Trim()).Where(a => a.Length > 0)
+        .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(a => a, StringComparer.CurrentCultureIgnoreCase);
+
+    private static DateTime? DataDa(CommercialOffer o) =>
+        DateTime.TryParse(o.OfferDate, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d.Date : null;
+
+    /// <summary>As propostas que passam nos filtros: a busca acha cada palavra no cliente, aplicador, número, projeto ou pedido.</summary>
+    private IEnumerable<CommercialOffer> Filtradas()
+    {
+        var palavras = Textos.Simples(_busca).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var o in _all)
+        {
+            if (palavras.Length > 0)
+            {
+                var onde = Textos.Simples(string.Join(" | ", o.OfferCode, $"{o.OfferCode}-{o.Revisao}", o.ClientName, o.PreparedBy, o.Pv, o.SuaReferencia, o.NumeroPedido));
+                if (!palavras.All(onde.Contains)) continue;
+            }
+            if (_aplicador.Length > 0 && !string.Equals(o.PreparedBy.Trim(), _aplicador, StringComparison.OrdinalIgnoreCase)) continue;
+            if (_status.Length > 0)
+            {
+                var st = Consolidacao.Consolidada(o) ? "consolidada" : o.Status == "Enviada" ? "enviada" : "elaboracao";
+                if (st != _status) continue;
+            }
+            if (_de is not null || _ate is not null)
+            {
+                if (DataDa(o) is not DateTime d) continue;
+                if (_de is DateTime de && d < de.Date) continue;
+                if (_ate is DateTime ate && d > ate.Date) continue;
+            }
+            yield return o;
+        }
+    }
+
     private IEnumerable<CommercialOffer> Selecionadas => _all.Where(o => _marcadas.Contains(o.Id));
 
     private static string TituloDaConsolidacao(CommercialOffer o) =>
@@ -249,7 +332,7 @@ else
     private void MarcarTodas(ChangeEventArgs e)
     {
         _marcadas.Clear();
-        if (e.Value is true) foreach (var o in _all) _marcadas.Add(o.Id);
+        if (e.Value is true) foreach (var o in Filtradas()) _marcadas.Add(o.Id);
         _confirmar = false; _msg = null;
     }
 

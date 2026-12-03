@@ -168,6 +168,10 @@ public class CommercialOffer
     public decimal BaseCustosAdicionais { get; set; }
     /// <summary>"compressores" (vazio) ou "ventiladores" (centrífugos): muda a etapa dos itens.</summary>
     public string TipoEquipamento { get; set; } = "";
+    /// <summary>"importados" ou "nacionais" (<see cref="AfmHsa.Data.TiposDeItem"/>); vazio = proposta de antes da escolha.</summary>
+    public string OrigemDosItens { get; set; } = "";
+    /// <summary>O tipo do item dentro da origem (Compressor, Pré-aquecedor, Ventilador centrífugo…).</summary>
+    public string TipoDeItem { get; set; } = "";
 
     // ---- consolidação: a proposta foi vendida e passa para o próximo setor ----
     /// <summary>Quando foi consolidada ("yyyy-MM-dd HH:mm"); vazio = não consolidada.</summary>

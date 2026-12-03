@@ -37,9 +37,6 @@ public partial class NovaOferta : IDisposable
     /// <summary>A proposta é de ventiladores centrífugos (a escolha do começo).</summary>
     private bool EhVentilador => VentiladorCentrifugo.EhVentilador(_o);
 
-    /// <summary>Compressores (o processo de sempre) ou ventiladores centrífugos (as abas de ventilador).</summary>
-    private void EscolherTipo(string tipo) => _o.TipoEquipamento = tipo == VentiladorCentrifugo.Ventiladores ? tipo : "";
-
     /// <summary>Uma aba de ventilador mudou: o custo do item mudou, então o preço também.</summary>
     private void VentiladoresMudaram()
     {
@@ -330,10 +327,10 @@ public partial class NovaOferta : IDisposable
     /// <summary>Uma proposta nova, já com os padrões da última proposta de quem está montando.</summary>
     private void NovaComPadroes()
     {
-        var tipo = _o.TipoEquipamento;   // a escolha compressores / ventiladores continua
+        var (tipo, origem, tipoDeItem) = (_o.TipoEquipamento, _o.OrigemDosItens, _o.TipoDeItem);   // a escolha importados / nacionais continua
         _o = new CommercialOffer
         {
-            TipoEquipamento = tipo,
+            TipoEquipamento = tipo, OrigemDosItens = origem, TipoDeItem = tipoDeItem,
             Status = "Rascunho",
             IntroText = OfferDefaults.Intro, TaxText = OfferDefaults.Tax, PaymentTerms = OfferDefaults.Payment,
             DeliveryTime = OfferDefaults.DeliveryTime, DeliveryConditions = OfferDefaults.DeliveryConditions,
@@ -651,8 +648,8 @@ public partial class NovaOferta : IDisposable
 
     private bool _gerando;
 
-    /// <summary>Salva e baixa a proposta comercial em Word (o mesmo gerador do detalhe da oferta).</summary>
-    private async Task SalvarEGerarWord()
+    /// <summary>Salva e baixa a proposta comercial em Word (o mesmo gerador do detalhe da oferta), depois da confirmação.</summary>
+    private async Task GerarWordConfirmado()
     {
         if (_gerando) return;
         if (Cambio.BloqueioDosDocumentos(_o) is { } bloqueio) { _erro = bloqueio; return; }
@@ -680,7 +677,7 @@ public partial class NovaOferta : IDisposable
     }
 
     /// <summary>Salva e baixa a proposta em PDF: o mesmo Word, convertido (Word do computador ou LibreOffice).</summary>
-    private async Task SalvarEGerarPdf()
+    private async Task GerarPdfConfirmado()
     {
         if (_gerando) return;
         if (Cambio.BloqueioDosDocumentos(_o) is { } bloqueio) { _erro = bloqueio; return; }

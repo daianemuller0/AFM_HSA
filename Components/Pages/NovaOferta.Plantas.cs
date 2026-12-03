@@ -212,7 +212,7 @@ public partial class NovaOferta
     {
         it.EquipmentId = e.Value?.ToString() ?? "";
         it.Modelo = ""; it.SerialNumber = ""; it.Tag = "";
-        if (string.IsNullOrWhiteSpace(it.Ncm)) it.Ncm = ListasDaProposta.NcmPadrao();
+        if (string.IsNullOrWhiteSpace(it.Ncm)) it.Ncm = NcmDaProposta();
     }
 
     private string ItensDoEquip(EquipamentoDaProposta eq) =>

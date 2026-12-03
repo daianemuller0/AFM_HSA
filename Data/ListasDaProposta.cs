@@ -62,7 +62,7 @@ public static class ListasDaProposta
     public sealed record Ncm(string Codigo, string Texto, decimal Ipi);
 
     /// <summary>A lista "NCM: Escolher um item." de cada item da tabela de preço do modelo.</summary>
-    public static readonly Ncm[] Ncms =
+    public static readonly Ncm[] NcmsDoModelo =
     {
         new("8414.90.20", "8414.90.20 = 3,25% IPI (Partes e peças de Ventiladores ou coifas aspirantes)", 0.0325m),
         new("8414.59.90", "8414.59.90 = 0% IPI (Ventilador Completo)", 0m),
@@ -74,7 +74,35 @@ public static class ListasDaProposta
         new("8483.40.10", "8483.40.10 = 0% IPI (Redutores, multiplicadores, caixas de transmissão e variadores de velocidade, incluindo os conversores de torque)", 0m),
     };
 
+    /// <summary>As NCMs da lista: as do modelo e as cadastradas nos tipos de item (pré-aquecedor…).</summary>
+    public static IReadOnlyList<Ncm> Ncms => NcmsDoModelo.Concat(Cadastradas().Where(c => NcmsDoModelo.All(m => m.Codigo != c.Codigo))).ToList();
+
     public static Ncm? NcmDo(string? codigo) => Ncms.FirstOrDefault(n => n.Codigo == (codigo ?? "").Trim());
+
+    private static TiposDeItemRepository? _tipos;
+    private static List<Ncm> _cadastradas = new();
+    private static DateTime _lidasEm = DateTime.MinValue;
+    private static readonly object _trava = new();
+
+    /// <summary>Liga a lista de NCM aos tipos de item cadastrados (no início do programa).</summary>
+    public static void UsarTipos(TiposDeItemRepository repo) { lock (_trava) { _tipos = repo; _lidasEm = DateTime.MinValue; } }
+
+    /// <summary>Relê as NCMs cadastradas na próxima consulta (alguém acabou de cadastrar).</summary>
+    public static void Reler() { lock (_trava) _lidasEm = DateTime.MinValue; }
+
+    private static List<Ncm> Cadastradas()
+    {
+        lock (_trava)
+        {
+            if (_tipos is null) return _cadastradas;
+            if (DateTime.UtcNow - _lidasEm > TimeSpan.FromSeconds(20))
+            {
+                try { _cadastradas = _tipos.NcmsCadastradas(); } catch (Exception) { /* sem a base, ficam as do modelo */ }
+                _lidasEm = DateTime.UtcNow;
+            }
+            return _cadastradas;
+        }
+    }
 
     /// <summary>A NCM de compressor, que o sistema usa em toda peça: 8414.90.39 = 0% de IPI (Outras peças de compressor).</summary>
     public const string NcmDeCompressor = "8414.90.39";

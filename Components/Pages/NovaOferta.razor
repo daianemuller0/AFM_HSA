@@ -19,6 +19,7 @@
 @inject ConversaoRepository Conversao
 @inject NavigationManager Nav
 @inject LocState Loc
+@inject TiposDeItemRepository TiposRepo
 
 <PageTitle>Gerar Proposta · AFM HSA</PageTitle>
 @{
@@ -168,6 +169,54 @@
         <button class="btn-primary" @onclick="GuardaSalvar">Salvar</button>
         <button class="btn-ghost" @onclick="GuardaDescartar">Descartar</button>
         <button class="btn-link" @onclick="() => _depoisDeConfirmar = null">Cancelar</button>
+    </div>
+}
+
+@if (_confirmarDoc is { } fmtDoc)
+{
+    var itensDoc = _items.Where(i => i != _itemDemais).ToList();
+    <div class="modal-backdrop">
+        <div class="modal cs-modal conf-doc" role="dialog" aria-label="Confirmar a proposta">
+            <div class="cs-cab">
+                <div>
+                    <h2>Confirme antes de gerar @(fmtDoc == "pdf" ? "o PDF" : "o Word")</h2>
+                    <p class="cs-sub">Confira os dados da proposta @PropostaWord.Referencia(_o).</p>
+                </div>
+                <button class="btn-link" title="Voltar sem gerar" @onclick="() => _confirmarDoc = null">✕</button>
+            </div>
+            <div class="cs-corpo">
+                <table class="cs-resumo">
+                    <tbody>
+                        <tr><th>Cliente</th><td><strong>@(string.IsNullOrWhiteSpace(_o.ClientName) ? "—" : PlantasDaProposta.ClienteComLugar(_o))</strong></td></tr>
+                        <tr><th>O que vamos propor</th><td>@(TiposDeItem.Resumo(_o) is { Length: > 0 } rt ? rt : "—")</td></tr>
+                        <tr><th>NCM</th><td>@foreach (var n in NcmsDoResumo()) { <div>@n</div> }</td></tr>
+                        <tr><th>Itens</th><td>@Plural(itensDoc.Count, "item", "itens")</td></tr>
+                        <tr><th>Valor</th><td><strong>@Venda(Total)</strong> <span class="nota">· @PricingDaProposta.NivelEfetivo(PricingAtual(Custos), PricingDaProposta.NivelPedido(_o)).Rotulo.ToLowerInvariant()</span></td></tr>
+                        <tr><th>Idioma</th><td>@IdiomasDaProposta.Nome(_o.Idioma)</td></tr>
+                    </tbody>
+                </table>
+                <div class="cs-tabela-rolante">
+                    <table class="grid cs-itens">
+                        <thead><tr><th>Item</th><th>NCM</th><th class="right">Qtd.</th><th class="right">Total</th></tr></thead>
+                        <tbody>
+                            @foreach (var it in itensDoc)
+                            {
+                                <tr>
+                                    <td class="cs-desc">@(it.PartNumber.Length > 0 ? $"{it.PartNumber} — " : "")@it.Description</td>
+                                    <td class="nowrap">@(it.Ncm.Length > 0 ? it.Ncm : "a definir")</td>
+                                    <td class="right">@it.Quantity</td>
+                                    <td class="right nowrap">@Venda(it.TotalPrice)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-actions">
+                <button class="btn-ghost" @onclick="() => _confirmarDoc = null">Voltar e revisar</button>
+                <button class="btn-accent" disabled="@_gerando" @onclick="ConfirmarDocumento">✓ Confirmar e gerar @(fmtDoc == "pdf" ? "PDF" : "Word")</button>
+            </div>
+        </div>
     </div>
 }
 
@@ -501,19 +550,88 @@
 <div class="etapa-corpo">
 @if (_etapa == 1)
 {
-@* o que se vai propor: compressores (o processo de sempre) ou ventiladores centrífugos (as abas de custo da planilha) *@
+@* o que se vai propor: itens importados ou nacionais e o tipo do item, com a NCM cadastrada dele
+   (ventilador centrífugo, em nacionais, abre as abas de custo da planilha) *@
 <div class="panel tipo-proposta" style="margin-bottom:14px">
     <div class="dash-title" style="margin-bottom:8px">O que vamos propor?</div>
+    @{
+        var origemSel = OrigemEscolhida;
+        var tipoSel = TipoEscolhido;
+    }
     <div class="tipo-cards">
-        <button class="tipo-card @(!EhVentilador ? "on" : "")" aria-pressed="@(!EhVentilador)" @onclick="() => EscolherTipo(VentiladorCentrifugo.Compressores)">
-            <strong>Compressores</strong>
-            <span>Peças e serviços de compressores: equipamentos da base, itens por part number, importação.</span>
+        <button class="tipo-card @(origemSel == TiposDeItem.Importados ? "on" : "")" aria-pressed="@(origemSel == TiposDeItem.Importados)" @onclick="() => EscolherOrigem(TiposDeItem.Importados)">
+            <strong>Itens importados</strong>
+            <span>Itens que vêm de fora: compressor, pré-aquecedor… com importação, câmbio e nacionalização.</span>
         </button>
-        <button class="tipo-card @(EhVentilador ? "on" : "")" aria-pressed="@EhVentilador" @onclick="() => EscolherTipo(VentiladorCentrifugo.Ventiladores)">
-            <strong>Ventiladores centrífugos</strong>
-            <span>Uma aba por item, com a seleção do equipamento e a tabela de custos (matéria-prima, mão de obra, comprados…).</span>
+        <button class="tipo-card @(origemSel == TiposDeItem.Nacionais ? "on" : "")" aria-pressed="@(origemSel == TiposDeItem.Nacionais)" @onclick="() => EscolherOrigem(TiposDeItem.Nacionais)">
+            <strong>Itens nacionais</strong>
+            <span>Itens do Brasil: compressor, ventilador centrífugo (com a tabela de custos por item)…</span>
         </button>
     </div>
+    @if (origemSel.Length > 0)
+    {
+        <div class="tipo-itens" role="group" aria-label="Qual é o item?">
+            <span class="tipo-itens-rotulo">Qual é o item?</span>
+            @foreach (var t in _tiposDeItem.Where(t => t.Origem == origemSel))
+            {
+                var tt = t;
+                var on = tipoSel?.Id == t.Id;
+                <button class="tipo-chip @(on ? "on" : "")" aria-pressed="@on" title="@TiposDeItem.TextoDaLista(t)" @onclick="() => EscolherTipoDeItem(tt)">@t.Nome</button>
+            }
+            <button class="tipo-chip tipo-mais" title="Incluir outro tipo de item, com a NCM dele" aria-label="Incluir outro tipo de item" @onclick="AbrirNovoTipo">+</button>
+        </div>
+        @if (tipoSel is { } ts)
+        {
+            <div class="tipo-ncm">
+                <span class="tipo-ncm-texto">NCM @TiposDeItem.TextoDaNcm(ts.Ncm, ts.Ipi)</span>
+                @if (ts.Descricao.Length > 0) { <span class="nota">@ts.Descricao</span> }
+                @if (ts.AbreFichaDeVentilador) { <span class="nota">· a etapa 3 vira a ficha de custos dos ventiladores</span> }
+                <span style="flex:1"></span>
+                <button class="btn-link" @onclick="() => EditarNcmDoTipo(ts)">✎ Cadastrar outra NCM</button>
+                @if (!ts.DoSistema) { <button class="btn-link tipo-tirar" title="Tirar este tipo da lista (para todos)" @onclick="() => ExcluirTipo(ts)">Tirar da lista</button> }
+            </div>
+        }
+        else if (_formTipo is null)
+        {
+            <p class="nota" style="margin:8px 0 0">Escolha o item: a NCM dele vai para os itens da proposta (e entra no IPI).</p>
+        }
+    }
+    @if (_formTipo is { } ft)
+    {
+        <div class="tipo-form">
+            <strong>@(ft.Editando ? $"NCM de {ft.Nome}" : $"Novo item em {TiposDeItem.RotuloDaOrigem(ft.Origem).ToLowerInvariant()}")</strong>
+            <div class="tipo-form-campos">
+                @if (!ft.Editando)
+                {
+                    <label>Origem
+                        <select class="cell" value="@ft.Origem" @onchange="e => ft.Origem = e.Value?.ToString() ?? TiposDeItem.Importados">
+                            <option value="@TiposDeItem.Importados">Itens importados</option>
+                            <option value="@TiposDeItem.Nacionais">Itens nacionais</option>
+                        </select>
+                    </label>
+                    <label class="tipo-form-nome">Item
+                        <input class="cell" placeholder="ex.: Trocador de calor" value="@ft.Nome" @onchange="e => ft.Nome = e.Value?.ToString() ?? string.Empty" />
+                    </label>
+                }
+                <label>NCM
+                    <input class="cell" placeholder="0000.00.00" value="@ft.Ncm" @onchange="e => ft.Ncm = e.Value?.ToString() ?? string.Empty" />
+                </label>
+                <label class="tipo-form-ipi">IPI (%)
+                    <input class="cell" inputmode="decimal" placeholder="3,25" value="@ft.IpiPct" @onchange="e => ft.IpiPct = e.Value?.ToString() ?? string.Empty" />
+                </label>
+                <label class="tipo-form-nome">Descrição da NCM
+                    <input class="cell" placeholder="ex.: Partes de pré-aquecedor" value="@ft.Descricao" @onchange="e => ft.Descricao = e.Value?.ToString() ?? string.Empty" />
+                </label>
+            </div>
+            @if (_erroTipo is not null) { <div class="alert-error" style="margin:8px 0 0">@_erroTipo</div> }
+            <div class="tipo-form-acoes">
+                <span class="nota">Vale para todos: a NCM fica cadastrada para este item.</span>
+                <span style="flex:1"></span>
+                <button class="btn-ghost" @onclick="() => { _formTipo = null; _erroTipo = null; }">Cancelar</button>
+                <button class="btn-primary" @onclick="GravarTipo">@(ft.Editando ? "Cadastrar a NCM" : "Incluir")</button>
+            </div>
+        </div>
+    }
 </div>
 @* dois jeitos de começar: pelo cliente (o mais comum) ou a partir de uma proposta gravada *@
 <div class="panel comecar" style="margin-bottom:14px">
@@ -2755,6 +2873,7 @@ else
         LerCondicoes();
         LerReferenciasDeCusto();
         LerListas();
+        LerTiposDeItem();
         _base = Base.All();
         _parts = Pecas.All();
         _equipamentos = Equipamentos.All();
@@ -2910,7 +3029,7 @@ else
                 TotalPrice = 0,
                 EquipmentId = b.EquipmentId,
                 PartNumber = b.PartNumber.Trim(),
-                Ncm = ListasDaProposta.NcmPadrao(_equipamentos.FirstOrDefault(e => e.Id == b.EquipmentId)?.Tipo),
+                Ncm = NcmDaProposta(),
                 Nacionalizado = r.Nacionalizado,
                 CustoReferencia = r.Custo, CustoData = r.CustoData,
                 UltimaVenda = r.UltimaVenda, UltimaVendaData = r.UltimaVendaData,
@@ -2994,7 +3113,7 @@ else
                 TotalPrice = p.ValorEstimado,
                 EquipmentId = p.EquipmentId,
                 PartNumber = (p.Codigo ?? "").Trim(),
-                Ncm = ListasDaProposta.NcmPadrao(_equipamentos.FirstOrDefault(e => e.Id == p.EquipmentId)?.Tipo),
+                Ncm = NcmDaProposta(),
                 Nacionalizado = r.Nacionalizado,
                 CustoReferencia = r.Custo, CustoData = r.CustoData,
                 UltimaVenda = r.UltimaVenda, UltimaVendaData = r.UltimaVendaData,

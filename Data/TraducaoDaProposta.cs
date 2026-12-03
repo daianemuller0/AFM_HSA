@@ -237,6 +237,8 @@ public static class TraducaoDaProposta
         ["8414.90.39"] = new("8414.90.39 = 0% IPI (Other compressor parts)", "8414.90.39 = 0% de IPI (Otras piezas de compresor)"),
         ["8483.40.10"] = new("8483.40.10 = 0% IPI (Gear reducers, speed increasers, gearboxes and speed variators, including torque converters)",
                              "8483.40.10 = 0% IPI (Reductores, multiplicadores, cajas de transmisión y variadores de velocidad, incluidos los convertidores de par)"),
+        // a do pré-aquecedor (tipo de item do sistema, TiposDeItem)
+        ["8404.90.10"] = new("8404.90.10 = 3.25% IPI (Parts of preheaters)", "8404.90.10 = 3,25% IPI (Partes de precalentadores)"),
     };
 
     /// <summary>As seis linhas de entrega (<see cref="ListasDaProposta.Incoterms"/>), pelo código; {0} é o local.</summary>
@@ -405,7 +407,10 @@ public static class TraducaoDaProposta
         var t = texto.Trim();
         if (t == "a definir") return en ? "to be defined" : "por definir";
         var codigo = t.Split(' ', 2)[0];
-        return Ncms.TryGetValue(codigo, out var par) && ListasDaProposta.NcmDo(codigo)?.Texto == t ? (en ? par.En : par.Es) : t;
+        if (Ncms.TryGetValue(codigo, out var par) && ListasDaProposta.NcmDo(codigo)?.Texto == t) return en ? par.En : par.Es;
+        // NCM cadastrada num tipo de item: "0000.00.00 = 3,25% de IPI (descrição)" — a descrição fica como foi cadastrada
+        var m = Regex.Match(t, @"^(\d{4}\.\d{2}\.\d{2}) = ([\d.,]+)% de IPI(.*)$");
+        return m.Success ? $"{m.Groups[1].Value} = {Pct(m.Groups[2].Value, en)}% IPI{m.Groups[3].Value}" : t;
     }
 
     /// <summary>O que vem depois da alíquota: a NCM ("; NCM ...") ou o município do ISS.</summary>
