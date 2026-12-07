@@ -3,6 +3,8 @@
 @inject IJSRuntime JS
 @inject PosicaoDaPlantaRepository Posicoes
 @inject AuthenticationStateProvider Auth
+@inject ClientUnitRepository Unidades
+@inject InstalledBaseRepository BaseInstalada
 
 <div class="mapa-wrap">
     <div class="mapa-area">
@@ -52,31 +54,17 @@
         @if (semPosicao.Count + noEstado.Count > 0)
         {
             <div class="mapa-sem">
-                <div class="mapa-sem-cab">📍 Indique no mapa (@(semPosicao.Count + noEstado.Count))</div>
-                <div class="nota">Clique em "indicar" e depois no ponto do mapa onde fica a planta.</div>
+                <div class="mapa-sem-cab">📍 Ajuste o endereço (@(semPosicao.Count + noEstado.Count))</div>
+                <div class="nota">Clique na planta, corrija a cidade e a UF até o mapa encontrar e salve.</div>
                 @if (semPosicao.Count > 0)
                 {
                     <div class="pend-etapa">Sem localização (@semPosicao.Count) — não aparecem no mapa</div>
-                    @foreach (var p in semPosicao)
-                    {
-                        <div class="mapa-item @(_marcando == p.Id ? "marcando" : "")">
-                            <span class="bola" style="background:@p.Cor"></span>
-                            <span class="mapa-item-txt"><strong>@p.Nome</strong><small>@p.Empresa · @(p.Cidade.Length > 0 || p.Uf.Length > 0 ? $"{p.Cidade} {p.Uf}".Trim() : "sem cidade e UF")</small></span>
-                            <button class="btn-link" @onclick="() => Marcar(p.Id)">indicar</button>
-                        </div>
-                    }
+                    @foreach (var p in semPosicao) { @ItemSemLocal(p) }
                 }
                 @if (noEstado.Count > 0)
                 {
                     <div class="pend-etapa">Cidade não encontrada (@noEstado.Count) — no centro do estado</div>
-                    @foreach (var p in noEstado)
-                    {
-                        <div class="mapa-item @(_marcando == p.Id ? "marcando" : "")">
-                            <span class="bola" style="background:@p.Cor"></span>
-                            <span class="mapa-item-txt"><strong>@p.Nome</strong><small>@p.Empresa · @(p.Cidade.Length > 0 ? p.Cidade : "sem cidade") @p.Uf</small></span>
-                            <button class="btn-link" @onclick="() => Marcar(p.Id)">indicar</button>
-                        </div>
-                    }
+                    @foreach (var p in noEstado) { @ItemSemLocal(p) }
                 }
             </div>
         }
@@ -228,6 +216,89 @@
                 equipamentos = p.Equipamentos, oportunidades = p.Oportunidades, valor = p.Valor, lat = p.Lat, lon = p.Lon, cor = p.Cor, origem = p.Origem,
             }));
         }
+    }
+
+    // ---- ajuste do endereço das plantas que o mapa não acha ----
+    private string? _ajustando;
+    private string _ajCidade = "", _ajUf = "";
+    private string? _ajMsg;
+
+    private RenderFragment ItemSemLocal(NoMapa p) => __builder =>
+    {
+        var aberto = _ajustando == p.Id;
+        <div class="mapa-item clicavel @(aberto ? "ajustando" : "")" @onclick="() => AbrirAjuste(p)">
+            <span class="bola" style="background:@p.Cor"></span>
+            <span class="mapa-item-txt"><strong>@p.Nome</strong><small>@p.Empresa · @(p.Cidade.Length > 0 || p.Uf.Length > 0 ? $"{p.Cidade} {p.Uf}".Trim() : "sem cidade e UF")</small></span>
+            <span class="btn-link">@(aberto ? "▾" : "ajustar")</span>
+        </div>
+        @if (aberto)
+        {
+            var achou = MapaDasPlantas.CidadeConhecida(_ajCidade, _ajUf);
+            var ufOk = MapaDasPlantas.Ufs.Contains(_ajUf.Trim().ToUpperInvariant());
+            <div class="mapa-ajuste">
+                <div class="mapa-ajuste-campos">
+                    <label>Cidade
+                        <input class="cell" list="@($"dl-aj-{_elId}")" value="@_ajCidade" placeholder="cidade" @oninput="e => _ajCidade = e.Value?.ToString() ?? string.Empty" />
+                    </label>
+                    <label class="mapa-ajuste-uf">UF
+                        <input class="cell" value="@_ajUf" maxlength="2" placeholder="UF" @oninput="e => _ajUf = (e.Value?.ToString() ?? string.Empty).ToUpperInvariant()" />
+                    </label>
+                </div>
+                <datalist id="@($"dl-aj-{_elId}")">
+                    @foreach (var c in MapaDasPlantas.CidadesDa(_ajUf)) { <option value="@c"></option> }
+                </datalist>
+                @if (achou)
+                {
+                    <div class="mapa-ajuste-ok">✓ Encontrada no mapa: @_ajCidade.Trim()/@_ajUf.Trim().ToUpperInvariant()</div>
+                }
+                else if (ufOk)
+                {
+                    <div class="mapa-ajuste-nao">✕ Cidade não encontrada em @_ajUf.Trim().ToUpperInvariant() — confira a grafia (a lista sugere as cidades da UF). Assim fica no centro do estado.</div>
+                }
+                else
+                {
+                    <div class="mapa-ajuste-nao">✕ Não encontrada — informe uma cidade e a UF do Brasil.</div>
+                }
+                @if (_ajMsg is not null) { <div class="alert-error" style="margin:0">@_ajMsg</div> }
+                <div class="mapa-ajuste-acoes">
+                    <button class="btn-link" title="Para plantas fora do Brasil: clique depois no ponto do mapa" @onclick="() => Marcar(p.Id)">ou marcar no mapa</button>
+                    <span style="flex:1"></span>
+                    <button class="btn-ghost" @onclick="() => _ajustando = null">Cancelar</button>
+                    <button class="btn-primary" @onclick="() => SalvarAjuste(p.Id)">Salvar endereço</button>
+                </div>
+            </div>
+        }
+    };
+
+    private void AbrirAjuste(NoMapa p)
+    {
+        if (_ajustando == p.Id) { _ajustando = null; return; }
+        _ajustando = p.Id;
+        _ajCidade = p.Cidade;
+        _ajUf = p.Uf;
+        _ajMsg = null;
+    }
+
+    /// <summary>Grava a cidade e a UF na planta (e nos equipamentos dela); o mapa recalcula a posição.</summary>
+    private void SalvarAjuste(string id)
+    {
+        _ajMsg = null;
+        var u = Plantas.FirstOrDefault(x => x.Id == id);
+        if (u is null) return;
+        var cidade = _ajCidade.Trim();
+        var uf = _ajUf.Trim().ToUpperInvariant();
+        if (cidade.Length == 0 && uf.Length == 0) { _ajMsg = "Informe a cidade e a UF."; return; }
+        u.Cidade = cidade;
+        u.Estado = uf;
+        Unidades.Save(u);
+        foreach (var b in BaseInstalada.All().Where(b => b.ClientUnitId == id))
+        {
+            b.City = cidade; b.State = uf;
+            BaseInstalada.Save(b);
+        }
+        _ajustando = null;
+        Montar();
+        _sujo = true;
     }
 
     private string NomeDe(string id) => _todos.FirstOrDefault(p => p.Id == id)?.Nome ?? "a planta";
