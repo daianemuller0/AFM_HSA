@@ -1970,3 +1970,18 @@ tr.memoria-bu td { background: #fff7d6; }
 .rs-acoes { flex-wrap: wrap; align-items: flex-end; }
 .rs-periodo { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .rs-periodo .cell { min-width: 150px; }
+
+/* importação da base instalada: conferência antes de gravar */
+.ib-analise { margin-top: 14px; border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; background: #fafbfd; display: flex; flex-direction: column; gap: 10px; }
+.ib-cab { display: flex; align-items: baseline; gap: 10px; }
+.ib-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.ib-kpis > div { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; }
+.ib-kpis span { font-size: 11.5px; color: var(--muted); }
+.ib-kpis strong { font-size: 20px; color: var(--primary); }
+.ib-kpis .ruim strong { color: #b42318; }
+.ib-kpis .atencao strong { color: #b45309; }
+.ib-bloco { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; }
+.ib-bloco summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }
+.ib-bloco table { margin-top: 8px; }
+.ib-check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; white-space: nowrap; }
+.ib-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

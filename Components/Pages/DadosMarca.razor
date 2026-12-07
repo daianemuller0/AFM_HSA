@@ -189,6 +189,128 @@ else if (_tab == "import")
         {
             <div class="@(_impOk ? "side-ok" : "alert-error")" style="margin-top:12px">@_impMsg</div>
         }
+        @if (_impTipo == "base" && _plano is { } pl)
+        {
+            @* a análise da base instalada: nada foi gravado ainda *@
+            <div class="ib-analise">
+                <div class="ib-cab">
+                    <strong>Conferência de @_planoArquivo</strong>
+                    <span class="nota">nada foi gravado ainda</span>
+                </div>
+                @if (pl.ColunasFaltando.Count > 0)
+                {
+                    <div class="@(ImportacaoDaBase.Obrigatorias.Any(pl.ColunasFaltando.Contains) ? "alert-error" : "alert-warn")">
+                        Colunas que não estão na planilha: <strong>@string.Join(", ", pl.ColunasFaltando)</strong>
+                        @if (ImportacaoDaBase.Obrigatorias.Any(pl.ColunasFaltando.Contains)) { <span> — Cliente, Site, Cidade e UF são obrigatórias.</span> }
+                    </div>
+                }
+                @if (pl.ColunasDesconhecidas.Count > 0)
+                {
+                    <p class="nota">Colunas ignoradas (fora do modelo): @string.Join(", ", pl.ColunasDesconhecidas)</p>
+                }
+                <div class="ib-kpis">
+                    <div><span>Linhas</span><strong>@pl.TotalDeLinhas</strong></div>
+                    <div><span>Equipamentos a importar</span><strong>@pl.AImportar</strong></div>
+                    <div><span>Plantas novas</span><strong>@(pl.Novas.Count() - pl.Parecidas.Count(x => !_outrasPlantas.Contains(x.Chave)))</strong></div>
+                    <div><span>Plantas já cadastradas</span><strong>@pl.Existentes.Count()</strong></div>
+                    <div class="@(pl.Rejeitadas.Count > 0 ? "ruim" : "")"><span>Linhas rejeitadas</span><strong>@pl.Rejeitadas.Count</strong></div>
+                    <div class="@(pl.Repetidos.Count > 0 ? "atencao" : "")"><span>Repetidos</span><strong>@pl.Repetidos.Count</strong></div>
+                </div>
+
+                @if (pl.Parecidas.Count > 0)
+                {
+                    <details class="ib-bloco" open>
+                        <summary>⚠ Plantas possivelmente repetidas (@pl.Parecidas.Count) — mesmo cliente na mesma cidade/UF com outro nome de site</summary>
+                        <p class="nota">Por padrão os equipamentos vão para a planta que já existe. Marque "é outra planta" se for mesmo uma planta diferente na mesma cidade.</p>
+                        <table class="grid">
+                            <thead><tr><th>Na planilha</th><th>Cidade/UF</th><th class="right">Equip.</th><th>Junta com</th><th>É outra planta?</th></tr></thead>
+                            <tbody>
+                                @foreach (var x in pl.Parecidas)
+                                {
+                                    var chave = x.Chave;
+                                    <tr>
+                                        <td>@x.Cliente — @x.Site</td>
+                                        <td class="nowrap">@x.Cidade/@x.Uf</td>
+                                        <td class="right">@x.Equipamentos</td>
+                                        <td>@x.Destino @(x.DestinoJaCadastrado ? "(já cadastrada)" : "(nesta planilha)")</td>
+                                        <td><label class="ib-check"><input type="checkbox" checked="@_outrasPlantas.Contains(chave)" @onchange="e => AlternarOutraPlanta(chave, e)" /> é outra planta</label></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </details>
+                }
+                @if (pl.Repetidos.Count > 0)
+                {
+                    <details class="ib-bloco" open>
+                        <summary>Equipamentos repetidos (@pl.Repetidos.Count)</summary>
+                        <table class="grid">
+                            <thead><tr><th>Linha</th><th>Planta</th><th>Identificação</th><th>O que acontece</th></tr></thead>
+                            <tbody>
+                                @foreach (var x in pl.Repetidos)
+                                {
+                                    <tr>
+                                        <td>@x.Linha</td>
+                                        <td>@x.Planta</td>
+                                        <td>@x.Identificacao</td>
+                                        <td>@(x.JaNaBase ? "já está na base: atualiza o mesmo registro" : $"repete a linha {x.RepeteLinha}: fica de fora")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </details>
+                }
+                @if (pl.Rejeitadas.Count > 0)
+                {
+                    <details class="ib-bloco" open>
+                        <summary>Linhas rejeitadas (@pl.Rejeitadas.Count) — Cliente, Site, Cidade e UF são obrigatórios</summary>
+                        <table class="grid">
+                            <thead><tr><th>Linha</th><th>Motivo</th><th>Dados</th></tr></thead>
+                            <tbody>
+                                @foreach (var x in pl.Rejeitadas.Take(300))
+                                {
+                                    <tr><td>@x.Linha</td><td class="nowrap">@x.Motivo</td><td>@x.Resumo</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                        @if (pl.Rejeitadas.Count > 300) { <p class="nota">… e mais @(pl.Rejeitadas.Count - 300).</p> }
+                    </details>
+                }
+                @if (pl.Plantas.Values.Where(x => !x.CidadeConhecida).ToList() is { Count: > 0 } semCidade)
+                {
+                    <details class="ib-bloco">
+                        <summary>Cidades não encontradas no mapa (@semCidade.Count) — a planta fica no centro do estado até corrigir</summary>
+                        <table class="grid">
+                            <thead><tr><th>Planta</th><th>Cidade</th><th>UF</th></tr></thead>
+                            <tbody>
+                                @foreach (var x in semCidade) { <tr><td>@x.Cliente — @x.Site</td><td>@x.Cidade</td><td>@x.Uf</td></tr> }
+                            </tbody>
+                        </table>
+                    </details>
+                }
+                <details class="ib-bloco">
+                    <summary>Plantas da planilha (@pl.Plantas.Count)</summary>
+                    <table class="grid">
+                        <thead><tr><th>Cliente</th><th>Site</th><th>Cidade/UF</th><th class="right">Equip.</th><th>Situação</th></tr></thead>
+                        <tbody>
+                            @foreach (var x in pl.Plantas.Values.OrderBy(x => x.Cliente).ThenBy(x => x.Cidade))
+                            {
+                                <tr>
+                                    <td>@x.Cliente</td><td>@x.Site</td><td class="nowrap">@x.Cidade/@x.Uf</td><td class="right">@x.Equipamentos</td>
+                                    <td>@(x.UnidadeId.Length > 0 ? "já cadastrada" : pl.Parecidas.Any(p => p.Chave == x.Chave) ? (_outrasPlantas.Contains(x.Chave) ? "nova (outra planta)" : "junta com outra") : "nova")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </details>
+                <div class="ib-acoes">
+                    @if (_substituir) { <span class="nota">⚠ "Substituir base existente" marcado: a base instalada atual sai e fica só a desta planilha (clientes e plantas ficam).</span> }
+                    <span style="flex:1"></span>
+                    <button class="btn-ghost" @onclick="() => { _plano = null; _planoBytes = null; }">Cancelar</button>
+                    <button class="btn-primary" disabled="@(pl.AImportar == 0 || _gravando)" @onclick="ConfirmarBase">✓ Importar @pl.AImportar equipamento(s)</button>
+                </div>
+            </div>
+        }
     </div>
 }
 else
@@ -247,6 +369,38 @@ else
         new("bom", "Dados - BOM"),
     };
     private string _impTipo = "base";
+    private ImportacaoDaBase.Plano? _plano;
+    private byte[]? _planoBytes;
+    private string _planoArquivo = "";
+    private readonly HashSet<string> _outrasPlantas = new();
+    private bool _gravando;
+
+    private void AlternarOutraPlanta(string chave, ChangeEventArgs e)
+    {
+        if (e.Value is true) _outrasPlantas.Add(chave); else _outrasPlantas.Remove(chave);
+    }
+
+    private void ConfirmarBase()
+    {
+        if (_plano is null || _planoBytes is null) return;
+        _gravando = true;
+        try
+        {
+            // analisa de novo com o "substituir" da hora (a base pode ter mudado desde a conferência)
+            var plano = Importer.AnalisarBase(_planoBytes, _planoArquivo, _substituir);
+            var r = Importer.AplicarBase(plano, _outrasPlantas, _substituir);
+            Intel.Invalidate();
+            Carregar();
+            _impOk = true;
+            _impMsg = $"{r.Equipamentos} equipamento(s) importado(s)" + (r.Atualizados > 0 ? $" ({r.Atualizados} atualizado(s))" : "") +
+                      $" · {r.PlantasNovas} planta(s) nova(s), {r.PlantasExistentes} já cadastrada(s)" +
+                      (r.ClientesNovos > 0 ? $" · {r.ClientesNovos} cliente(s) novo(s)" : "") +
+                      (r.ModelosNovos > 0 ? $" · {r.ModelosNovos} modelo(s) novo(s) no catálogo" : "") + ".";
+            _plano = null; _planoBytes = null;
+        }
+        catch (Exception ex) { _impOk = false; _impMsg = "Falha ao importar: " + ex.Message; }
+        finally { _gravando = false; }
+    }
     private bool _substituir;
     private string? _impMsg;
     private bool _impOk;
@@ -349,7 +503,7 @@ else
 
     private string Colunas(string tipo) => tipo switch
     {
-        "base" => "Hpfanreferencesid, Plant Name, City, State, Country, Industry, Process, Site Loc./Unit, Product Type, Brand, Model (Family), Designation, Contract No, Serial No, ClientRefNo, Ga drawing no, Applicationtype, Fansperboiler, Product Company, Install Year, Operating Status, Endcustomer, Client, Client Country, Projectname, RefNo, Agent",
+        "base" => string.Join(", ", ImportacaoDaBase.Colunas) + " (obrigatórias: Cliente, Site, Cidade e UF)",
         "historico" => "data_venda, numero_de_venda, equipamento, serial_number, tag, partnumber, quantidade, valor_unitario, valor_total, prazo_de_entrega, observacao, importacao, unidade, vendedor",
         "vendedores" => "nome, email, telefone, cargo, regiao, segmento, perfil",
         "construtivos" => "cliente, modelo_do_equipamento, tipo_do_equipamento, item, peso_kg, dimensoes, material, parte_do_equipamento, modelo_do_item",
@@ -359,7 +513,7 @@ else
 
     private async Task BaixarModelo()
     {
-        var header = Colunas(_impTipo).Replace(", ", ";");
+        var header = _impTipo == "base" ? string.Join(";", ImportacaoDaBase.Colunas) : Colunas(_impTipo).Replace(", ", ";");
         var b64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(header + "\n"));
         await JS.InvokeVoidAsync("appDownload", $"modelo_{_impTipo}.csv", "text/csv", b64);
     }
@@ -369,7 +523,18 @@ else
         try
         {
             using var ms = new MemoryStream();
-            await e.File.OpenReadStream(15 * 1024 * 1024).CopyToAsync(ms);
+            await e.File.OpenReadStream(30 * 1024 * 1024).CopyToAsync(ms);
+            _impMsg = null; _plano = null;
+            if (_impTipo == "base")
+            {
+                // a base instalada: primeiro a conferência (nada é gravado)
+                _planoBytes = ms.ToArray();
+                _planoArquivo = e.File.Name;
+                _outrasPlantas.Clear();
+                _plano = Importer.AnalisarBase(_planoBytes, e.File.Name, _substituir);
+                if (_plano.TotalDeLinhas == 0) { _impOk = false; _impMsg = "Planilha vazia ou sem linhas de dados."; _plano = null; }
+                return;
+            }
             var res = Importer.Import(_impTipo, ms.ToArray(), _substituir, e.File.Name);
             _impOk = res.Ok;
             _impMsg = res.Message;

@@ -65,6 +65,14 @@ public static class MapaDasPlantas
         return (Textos.Simples(c), uf.Length == 2 ? uf : "");
     }
 
+    /// <summary>A cidade está na base de municípios (o mapa acha a planta pela Cidade e UF).</summary>
+    public static bool CidadeConhecida(string? cidade, string? uf)
+    {
+        var (cidades, _, _) = _dados.Value;
+        var (nome, sigla) = Separar(cidade, uf);
+        return nome.Length > 0 && sigla.Length > 0 && cidades.ContainsKey($"{sigla}|{nome}");
+    }
+
     /// <summary>A posição da planta e de onde ela veio; null = sem cidade conhecida (marque no mapa).</summary>
     public static (double Lat, double Lon, string Origem)? Localizar(ClientUnit u, IReadOnlyDictionary<string, PosicaoDaPlanta> manuais)
     {

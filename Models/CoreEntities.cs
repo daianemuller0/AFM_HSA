@@ -125,6 +125,19 @@ public class InstalledBase
     public string ProjectName { get; set; } = "";
     public string RefNo { get; set; } = "";
     public string Agent { get; set; } = "";
+
+    // --- Colunas do modelo novo (planilha da base de equipamentos) -------
+    // Segmento → Industry, Cliente → Client, Site → PlantName/SiteUnit,
+    // Cidade → City, UF → State, País → Country, Tipo → ProductType,
+    // Fabricante → Brand, Modelo → ModelFamily, Nº referência → RefNo,
+    // Nº de série → SerialNo, Tag / item → Tag, Ano → InstallYear,
+    // Situação (campo) → OperatingStatus, Aplicação → ApplicationType.
+    public string StatusFonte { get; set; } = "";
+    public string DetalheAplicacao { get; set; } = "";
+    public string AplicacaoFonte { get; set; } = "";
+    public string Fontes { get; set; } = "";
+    public string IdAfmHsa { get; set; } = "";
+    public string CodigoInterno { get; set; } = "";
 }
 
 // parts

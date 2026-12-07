@@ -169,7 +169,7 @@ public class InstalledBaseRepository
         "hp_fan_reference_id, plant_name, city, state, country, industry, process, site_unit, product_type, " +
         "brand, model_family, designation, contract_no, serial_no, client_ref_no, ga_drawing_no, application_type, " +
         "fans_per_boiler, product_company, install_year, operating_status, end_customer, client, client_country, " +
-        "project_name, ref_no, agent, tag",
+        "project_name, ref_no, agent, tag, status_fonte, detalhe_aplicacao, aplicacao_fonte, fontes, id_afm_hsa, codigo_interno",
         r => new InstalledBase
         {
             Id = Fmt.S(r, 0), ClientUnitId = Fmt.S(r, 1), EquipmentId = Fmt.S(r, 2),
@@ -185,6 +185,8 @@ public class InstalledBaseRepository
             EndCustomer = Fmt.S(r, 29), Client = Fmt.S(r, 30), ClientCountry = Fmt.S(r, 31),
             ProjectName = Fmt.S(r, 32), RefNo = Fmt.S(r, 33), Agent = Fmt.S(r, 34),
             Tag = Fmt.S(r, 35),
+            StatusFonte = Fmt.S(r, 36), DetalheAplicacao = Fmt.S(r, 37), AplicacaoFonte = Fmt.S(r, 38),
+            Fontes = Fmt.S(r, 39), IdAfmHsa = Fmt.S(r, 40), CodigoInterno = Fmt.S(r, 41),
         });
 
     /// <summary>Exclui uma referência da base (marcação lógica, igual aos demais cadastros).</summary>
@@ -215,6 +217,9 @@ public class InstalledBaseRepository
         new("operating_status", b.OperatingStatus), new("end_customer", b.EndCustomer),
         new("client", b.Client), new("client_country", b.ClientCountry),
         new("project_name", b.ProjectName), new("ref_no", b.RefNo), new("agent", b.Agent),
+        new("status_fonte", b.StatusFonte), new("detalhe_aplicacao", b.DetalheAplicacao),
+        new("aplicacao_fonte", b.AplicacaoFonte), new("fontes", b.Fontes),
+        new("id_afm_hsa", b.IdAfmHsa), new("codigo_interno", b.CodigoInterno),
     });
 
     /// <summary>Exclui de uma vez todas as referências de uma planta (um único arquivo).</summary>

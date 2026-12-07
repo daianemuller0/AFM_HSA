@@ -2,14 +2,17 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @inject InstalledBaseRepository Base
+@inject ClientUnitRepository Unidades
+@inject CompanyRepository Empresas
+@inject EquipmentRepository Modelos
 
 <PageTitle>Base Instalada · AFM HSA</PageTitle>
 
 <h1>Base Instalada</h1>
-<p class="subtitle">@Filtradas.Count referência(s) · planilha-mestre de ventiladores (HP Fan References)</p>
+<p class="subtitle">@Filtradas.Count referência(s) · base de equipamentos (importada em Dados e Importação)</p>
 
 <div class="toolbar">
-    <input class="cell" style="max-width:360px" placeholder="Buscar planta, cliente, modelo, serial…"
+    <input class="cell" style="max-width:360px" placeholder="Buscar cliente, site, cidade, modelo, série, ID…"
            @bind="_busca" @bind:event="oninput" />
     <div style="flex:1"></div>
     @if (_all.Count > 0 && !_confirmarLimpar)
@@ -41,13 +44,10 @@
     <thead>
         <tr>
             <th style="width:104px">Ações</th>
-            <th>Tag</th>
-            <th>Hpfanreferencesid</th><th>Plant Name</th><th>City</th><th>State</th><th>Country</th>
-            <th>Industry</th><th>Process</th><th>Site Loc./Unit</th><th>Product Type</th><th>Brand</th>
-            <th>Model (Family)</th><th>Designation</th><th>Contract No</th><th>Serial No</th><th>ClientRefNo</th>
-            <th>Ga drawing no</th><th>Applicationtype</th><th class="right">Fansperboiler</th><th>Product Company</th>
-            <th>Install Year</th><th>Operating Status</th><th>Endcustomer</th><th>Client</th><th>Client Country</th>
-            <th>Projectname</th><th>RefNo</th><th>Agent</th>
+            <th>Segmento</th><th>Cliente</th><th>Site</th><th>Cidade</th><th>UF</th><th>País</th><th>Tipo</th>
+            <th>Fabricante</th><th>Modelo</th><th>Nº referência</th><th>Nº de série</th><th>Tag / item</th><th>Ano</th>
+            <th>Situação (campo)</th><th>Status (fonte)</th><th>Aplicação</th><th>Detalhe da aplicação</th>
+            <th>Aplicação na fonte</th><th>Fontes</th><th>ID AFM_HSA</th><th>Código interno</th>
         </tr>
     </thead>
     <tbody>
@@ -68,39 +68,32 @@
                                 @onclick="() => _confirmarId = b.Id">excluir</button>
                     }
                 </td>
-                <td class="nowrap">@Dash(b.Tag)</td>
-                <td>@Dash(b.HpFanReferenceId)</td>
-                <td class="nowrap">@Dash(b.PlantName)</td>
-                <td>@Dash(b.City)</td>
-                <td>@Dash(b.State)</td>
-                <td>@Dash(b.Country)</td>
                 <td>@Dash(b.Industry)</td>
-                <td>@Dash(b.Process)</td>
-                <td>@Dash(b.SiteUnit)</td>
-                <td>@Dash(b.ProductType)</td>
-                <td>@Dash(b.Brand)</td>
-                <td class="nowrap">@Dash(b.ModelFamily)</td>
-                <td>@Dash(b.Designation)</td>
-                <td>@Dash(b.ContractNo)</td>
-                <td class="nowrap">@Dash(b.SerialNo)</td>
-                <td>@Dash(b.ClientRefNo)</td>
-                <td>@Dash(b.GaDrawingNo)</td>
-                <td>@Dash(b.ApplicationType)</td>
-                <td class="right">@Dash(b.FansPerBoiler)</td>
-                <td>@Dash(b.ProductCompany)</td>
-                <td>@Dash(b.InstallYear)</td>
-                <td>@Dash(b.OperatingStatus)</td>
-                <td>@Dash(b.EndCustomer)</td>
-                <td>@Dash(b.Client)</td>
-                <td>@Dash(b.ClientCountry)</td>
-                <td>@Dash(b.ProjectName)</td>
+                <td class="nowrap">@Dash(ClienteDa(b))</td>
+                <td class="nowrap">@Dash(SiteDa(b))</td>
+                <td>@Dash(Ou(b.City, Unidade(b)?.Cidade ?? ""))</td>
+                <td>@Dash(Ou(b.State, Unidade(b)?.Estado ?? ""))</td>
+                <td>@Dash(b.Country)</td>
+                <td>@Dash(Ou(b.ProductType, Modelo(b)?.Tipo ?? ""))</td>
+                <td>@Dash(Ou(b.Brand, Modelo(b)?.Fabricante ?? ""))</td>
+                <td class="nowrap">@Dash(Ou(b.ModelFamily, Modelo(b)?.Modelo ?? ""))</td>
                 <td>@Dash(b.RefNo)</td>
-                <td>@Dash(b.Agent)</td>
+                <td class="nowrap">@Dash(b.SerialNo)</td>
+                <td class="nowrap">@Dash(b.Tag)</td>
+                <td>@Dash(Ou(b.InstallYear, b.AnoInstalacao > 0 ? b.AnoInstalacao.ToString() : ""))</td>
+                <td>@Dash(b.OperatingStatus)</td>
+                <td>@Dash(b.StatusFonte)</td>
+                <td>@Dash(b.ApplicationType)</td>
+                <td>@Dash(b.DetalheAplicacao)</td>
+                <td>@Dash(b.AplicacaoFonte)</td>
+                <td>@Dash(b.Fontes)</td>
+                <td class="nowrap">@Dash(b.IdAfmHsa)</td>
+                <td class="nowrap">@Dash(b.CodigoInterno)</td>
             </tr>
         }
         @if (Filtradas.Count == 0)
         {
-            <tr><td colspan="29" class="empty">Nenhuma referência encontrada. Importe a planilha em Dados e Importação.</td></tr>
+            <tr><td colspan="22" class="empty">Nenhuma referência encontrada. Importe a planilha em Dados e Importação.</td></tr>
         }
     </tbody>
 </table>
@@ -113,10 +106,23 @@
     private bool _confirmarLimpar;
     private string? _msg;
 
+    private Dictionary<string, ClientUnit> _unidades = new();
+    private Dictionary<string, string> _empresas = new();
+    private Dictionary<string, Equipment> _modelos = new();
+
     protected override void OnInitialized()
     {
         _all = Base.All();
+        _unidades = Unidades.All().GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First());
+        _empresas = Empresas.All().GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First().Nome);
+        _modelos = Modelos.All().GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First());
     }
+
+    // registros do modelo antigo: cliente, site, cidade e UF vêm da planta cadastrada
+    private ClientUnit? Unidade(InstalledBase b) => _unidades.GetValueOrDefault(b.ClientUnitId);
+    private Equipment? Modelo(InstalledBase b) => _modelos.GetValueOrDefault(b.EquipmentId);
+    private string ClienteDa(InstalledBase b) => Ou(b.Client, Unidade(b) is { } u ? _empresas.GetValueOrDefault(u.CompanyId, "") : "");
+    private string SiteDa(InstalledBase b) => Ou(Ou(b.SiteUnit, b.PlantName), Unidade(b)?.NomeUnidade ?? "");
 
     private void Excluir(InstalledBase b)
     {
@@ -138,6 +144,7 @@
     }
 
     private static string Dash(string s) => string.IsNullOrWhiteSpace(s) ? "—" : s;
+    private static string Ou(string a, string b) => string.IsNullOrWhiteSpace(a) ? b : a;
 
     private List<InstalledBase> Filtradas
     {
@@ -147,11 +154,11 @@
             if (!string.IsNullOrWhiteSpace(_busca))
             {
                 var s = _busca.Trim().ToLowerInvariant();
-                q = q.Where(b => (b.Tag + " " + b.PlantName + " " + b.Client + " " + b.EndCustomer + " " + b.ModelFamily + " "
-                    + b.Designation + " " + b.SerialNo + " " + b.City + " " + b.ProjectName + " " + b.Agent)
+                q = q.Where(b => (b.Tag + " " + SiteDa(b) + " " + ClienteDa(b) + " " + (Unidade(b)?.Cidade ?? "") + " " + b.PlantName + " " + b.Client + " " + b.EndCustomer + " " + b.ModelFamily + " "
+                    + b.Designation + " " + b.SerialNo + " " + b.City + " " + b.State + " " + b.SiteUnit + " " + b.Industry + " " + b.IdAfmHsa + " " + b.CodigoInterno + " " + b.RefNo)
                     .ToLowerInvariant().Contains(s));
             }
-            return q.OrderBy(b => b.PlantName).ThenBy(b => b.ModelFamily).ToList();
+            return q.OrderBy(b => ClienteDa(b)).ThenBy(b => SiteDa(b)).ThenBy(b => b.ModelFamily).ToList();
         }
     }
 }
