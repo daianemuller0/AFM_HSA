@@ -1,0 +1,17 @@
+<Project>
+  <!--
+    No terminal do VS Code, a extensão C# Dev Kit injeta (pelas variáveis
+    CustomAfterMicrosoftCommonTargets / ...CrossTargetingTargets) uma tarefa que
+    exige o .NET 10 e derruba o "dotnet run" / "dotnet publish" com o erro
+    MSB4062 (WriteProjectDataSliceTask, System.Runtime 10.0.0.0). O projeto é
+    .NET 8: nas compilações de verdade a injeção é desligada. Nas compilações
+    de bastidor do próprio VS Code (DesignTimeBuild) ela continua, para o
+    IntelliSense da extensão.
+  -->
+  <PropertyGroup Condition="'$(DesignTimeBuild)' != 'true' and $(CustomAfterMicrosoftCommonTargets.Contains('ms-dotnettools'))">
+    <CustomAfterMicrosoftCommonTargets></CustomAfterMicrosoftCommonTargets>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(DesignTimeBuild)' != 'true' and $(CustomAfterMicrosoftCommonCrossTargetingTargets.Contains('ms-dotnettools'))">
+    <CustomAfterMicrosoftCommonCrossTargetingTargets></CustomAfterMicrosoftCommonCrossTargetingTargets>
+  </PropertyGroup>
+</Project>
