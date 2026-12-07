@@ -1985,3 +1985,11 @@ tr.memoria-bu td { background: #fff7d6; }
 .ib-bloco table { margin-top: 8px; }
 .ib-check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; white-space: nowrap; }
 .ib-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ib-local { border-color: #fcd34d; background: #fffdf5; }
+.ib-local-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ib-tabela-local { overflow-x: auto; }
+.ib-tabela-local .cell { min-width: 120px; padding: 6px 8px; }
+.ib-tabela-local .cell.ib-uf { min-width: 52px; width: 56px; text-transform: uppercase; }
+tr.ib-pendente td { background: #fff7ed; }
+.ib-ok { color: #166534; font-weight: 600; font-size: 13px; }
+.ib-falta { color: #b45309; }

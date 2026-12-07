@@ -28,7 +28,8 @@ public static class ImportacaoDaBase
         "Aplicação na fonte", "Fontes", "ID AFM_HSA", "Código interno",
     };
 
-    public static readonly string[] Obrigatorias = { "Cliente", "Site", "Cidade", "UF" };
+    /// <summary>As colunas que identificam a planta: nenhuma é obrigatória, mas a linha sem alguma fica listada como incompleta.</summary>
+    public static readonly string[] DaPlanta = { "Cliente", "Site", "Cidade", "UF" };
 
     /// <summary>Uma linha da planilha, já lida pelas colunas do modelo.</summary>
     public sealed record Linha(int Numero, IReadOnlyDictionary<string, string> Campos)
@@ -50,6 +51,11 @@ public static class ImportacaoDaBase
         public string UnidadeExistente = "";
         public int Equipamentos;
         public bool CidadeConhecida = true;
+        /// <summary>A planta já tem a posição marcada à mão no mapa (não precisa confirmar).</summary>
+        public bool PosicaoManual;
+        /// <summary>O mapa precisa que a pessoa confirme a localização (cidade/UF não encontradas).</summary>
+        public bool PedeLocalizacao => !CidadeConhecida && !PosicaoManual;
+        public string Rotulo => string.Join(" — ", new[] { Cliente, Site }.Where(x => x.Length > 0)) is { Length: > 0 } r ? r : "(sem cliente)";
         /// <summary>A planta já cadastrada com que esta (parecida) deve juntar; vazio = nenhuma.</summary>
         public string UnidadeProvavel = "";
     }
@@ -61,7 +67,11 @@ public static class ImportacaoDaBase
     /// </summary>
     public sealed record Parecida(string Chave, string Cliente, string Site, string Cidade, string Uf, string DestinoChave, string Destino, bool DestinoJaCadastrado, int Equipamentos);
 
-    public sealed record Rejeitada(int Linha, string Motivo, string Resumo);
+    /// <summary>Uma linha sem alguma coluna da planta (entra assim mesmo).</summary>
+    public sealed record Incompleta(int Linha, string Motivo, string Resumo);
+
+    /// <summary>A localização confirmada de uma planta: a cidade/UF corrigidas e/ou a posição (latitude, longitude).</summary>
+    public sealed record Localizacao(string Cidade, string Uf, double? Lat, double? Lon);
 
     public sealed record Repetido(int Linha, int RepeteLinha, string Planta, string Identificacao, bool JaNaBase);
 
@@ -71,7 +81,7 @@ public static class ImportacaoDaBase
         public List<string> ColunasDesconhecidas = new();
         public int TotalDeLinhas;
         public List<Linha> Validas = new();
-        public List<Rejeitada> Rejeitadas = new();
+        public List<Incompleta> Incompletas = new();
         public Dictionary<string, Planta> Plantas = new();
         public List<Parecida> Parecidas = new();
         public List<Repetido> Repetidos = new();
@@ -107,7 +117,8 @@ public static class ImportacaoDaBase
         $"{ChaveDaColuna(cliente)}|{ChaveDaColuna(cidade)}|{(uf ?? "").Trim().ToUpperInvariant()}";
 
     public static Plano Analisar(string[] cabecalho, List<string[]> linhas, IReadOnlyList<Company> empresas,
-        IReadOnlyList<ClientUnit> unidades, IReadOnlyList<InstalledBase> baseAtual, bool substituir)
+        IReadOnlyList<ClientUnit> unidades, IReadOnlyList<InstalledBase> baseAtual, bool substituir,
+        IReadOnlyDictionary<string, PosicaoDaPlanta>? manuais = null)
     {
         var plano = new Plano();
         var indice = new Dictionary<string, int>();
@@ -119,7 +130,6 @@ public static class ImportacaoDaBase
         var esperadas = Colunas.ToDictionary(ChaveDaColuna, c => c);
         plano.ColunasFaltando = Colunas.Where(c => !indice.ContainsKey(ChaveDaColuna(c))).ToList();
         plano.ColunasDesconhecidas = cabecalho.Where(h => h.Trim().Length > 0 && !esperadas.ContainsKey(ChaveDaColuna(h))).ToList();
-        if (Obrigatorias.Any(plano.ColunasFaltando.Contains)) return plano;
 
         // as plantas que o sistema já tem (cliente = nome da empresa; site = nome da unidade)
         var nomeDaEmpresa = empresas.GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First().Nome);
@@ -162,35 +172,39 @@ public static class ImportacaoDaBase
                 campos[c] = indice.TryGetValue(ChaveDaColuna(c), out var i) && i < r.Length ? (r[i] ?? "").Trim() : "";
             var linha = new Linha(numero, campos);
 
-            var faltam = Obrigatorias.Where(c => linha[c].Length == 0).ToList();
-            if (faltam.Count > 0)
-            {
-                plano.Rejeitadas.Add(new Rejeitada(numero, "Falta " + string.Join(", ", faltam), Resumo(linha)));
-                continue;
-            }
+            var faltam = DaPlanta.Where(c => linha[c].Length == 0).ToList();
+            if (faltam.Count > 0) plano.Incompletas.Add(new Incompleta(numero, "Sem " + string.Join(", ", faltam), Resumo(linha)));
             plano.Validas.Add(linha);
 
-            var chave = ChaveDaPlanta(linha.Cliente, linha.Site, linha.Cidade, linha.Uf);
+            // sem cliente e sem site não há planta: o equipamento entra sem planta
+            var semPlanta = linha.Cliente.Length == 0 && linha.Site.Length == 0;
+            var chave = semPlanta ? "" : ChaveDaPlanta(linha.Cliente, linha.Site, linha.Cidade, linha.Uf);
             plano.PlantaDaLinha[numero] = chave;
-            if (!plano.Plantas.TryGetValue(chave, out var p))
+            var p = semPlanta ? new Planta() : null;
+            if (!semPlanta && !plano.Plantas.TryGetValue(chave, out p))
             {
                 p = new Planta
                 {
                     Chave = chave, Cliente = linha.Cliente, Site = linha.Site, Cidade = linha.Cidade, Uf = linha.Uf,
                     Pais = linha["País"], Segmento = linha["Segmento"],
-                    CidadeConhecida = !NoBrasil(linha["País"]) || MapaDasPlantas.CidadeConhecida(linha.Cidade, linha.Uf),
+                    CidadeConhecida = MapaDasPlantas.CidadeConhecida(linha.Cidade, linha.Uf),
                 };
-                if (existentes.TryGetValue(chave, out var u)) { p.UnidadeId = u.Id; p.UnidadeExistente = u.NomeUnidade; }
+                if (existentes.TryGetValue(chave, out var u))
+                {
+                    p.UnidadeId = u.Id; p.UnidadeExistente = u.NomeUnidade;
+                    p.PosicaoManual = manuais?.ContainsKey(u.Id) == true;
+                }
                 plano.Plantas[chave] = p;
 
                 // mesmo cliente, mesma cidade e UF, outro nome de site: provável repetição
-                if (p.UnidadeId.Length == 0)
+                if (p.UnidadeId.Length == 0 && linha.Cliente.Length > 0 && (linha.Cidade.Length > 0 || linha.Uf.Length > 0))
                 {
                     var lugar = ChaveDoLugar(linha.Cliente, linha.Cidade, linha.Uf);
                     if (existentesPorLugar.TryGetValue(lugar, out var mesmas) && mesmas.Count > 0)
                     {
                         var d = mesmas[0];
                         p.UnidadeProvavel = d.Id;
+                        p.PosicaoManual = manuais?.ContainsKey(d.Id) == true || MapaDasPlantas.CidadeConhecida(d.Cidade, d.Estado);
                         plano.Parecidas.Add(new Parecida(chave, p.Cliente, p.Site, p.Cidade, p.Uf,
                             ChaveDaPlanta(nomeDaEmpresa.GetValueOrDefault(d.CompanyId, ""), d.NomeUnidade, d.Cidade, d.Estado),
                             $"{nomeDaEmpresa.GetValueOrDefault(d.CompanyId, "")} — {d.NomeUnidade} ({d.Cidade}/{d.Estado})", true, 0));
@@ -204,7 +218,7 @@ public static class ImportacaoDaBase
                     else lugaresDaImportacao[lugar] = chave;
                 }
             }
-            p.Equipamentos++;
+            p!.Equipamentos++;
 
             // equipamento repetido: mesmo ID AFM_HSA, ou mesma planta + nº de série / tag
             var idAfm = linha["ID AFM_HSA"];
@@ -218,7 +232,7 @@ public static class ImportacaoDaBase
             if (repete is int rep)
             {
                 plano.Ignoradas.Add(numero);
-                plano.Repetidos.Add(new Repetido(numero, rep, $"{p.Cliente} — {p.Site}", ident, false));
+                plano.Repetidos.Add(new Repetido(numero, rep, p.Rotulo, ident, false));
                 continue;
             }
             if (idAfm.Length > 0) vistosId[idAfm] = numero;
@@ -235,7 +249,7 @@ public static class ImportacaoDaBase
             {
                 plano.Atualiza[numero] = existente;
                 if (p.UnidadeId.Length == 0 && idAfm.Length == 0) plano.AtualizaPelaParecida.Add(numero);
-                plano.Repetidos.Add(new Repetido(numero, 0, $"{p.Cliente} — {p.Site}", ident, true));
+                plano.Repetidos.Add(new Repetido(numero, 0, p.Rotulo, ident, true));
             }
         }
 
@@ -243,12 +257,6 @@ public static class ImportacaoDaBase
         for (int i = 0; i < plano.Parecidas.Count; i++)
             plano.Parecidas[i] = plano.Parecidas[i] with { Equipamentos = plano.Plantas[plano.Parecidas[i].Chave].Equipamentos };
         return plano;
-    }
-
-    private static bool NoBrasil(string pais)
-    {
-        var p = ChaveDaColuna(pais);
-        return p.Length == 0 || p is "brasil" or "brazil" or "br" or "bra";
     }
 
     private static string Resumo(Linha l) =>
@@ -264,8 +272,18 @@ public static class ImportacaoDaBase
     /// a pessoa marcou como outra planta (as demais juntam na planta de destino).
     /// </summary>
     public static Resultado Aplicar(Plano plano, ISet<string> outrasPlantas, bool substituir, ParquetStore store,
-        IReadOnlyList<Company> empresas, IReadOnlyList<ClientUnit> unidades, IReadOnlyList<Equipment> equipamentos)
+        IReadOnlyList<Company> empresas, IReadOnlyList<ClientUnit> unidades, IReadOnlyList<Equipment> equipamentos,
+        IReadOnlyDictionary<string, Localizacao>? locais = null, string usuario = "")
     {
+        locais ??= new Dictionary<string, Localizacao>();
+        // a cidade/UF confirmadas na conferência valem para a planta nova e para as linhas dela
+        foreach (var (k, loc) in locais)
+            if (plano.Plantas.TryGetValue(k, out var pc) && pc.UnidadeId.Length == 0)
+            {
+                if (loc.Cidade.Trim().Length > 0) pc.Cidade = loc.Cidade.Trim();
+                if (loc.Uf.Trim().Length > 0) pc.Uf = loc.Uf.Trim().ToUpperInvariant();
+            }
+        var posicoes = new PosicaoDaPlantaRepository(store);
         // junções: parecida → destino (a não ser que seja outra planta)
         var juntar = plano.Parecidas.Where(p => !outrasPlantas.Contains(p.Chave)).ToDictionary(p => p.Chave, p => p.DestinoChave);
         string Destino(string chave)
@@ -288,18 +306,19 @@ public static class ImportacaoDaBase
         string UnidadeDa(Planta p)
         {
             if (unidadePorChave.TryGetValue(p.Chave, out var id)) return id;
-            var kEmp = ChaveDaColuna(p.Cliente);
+            var cliente = p.Cliente.Length > 0 ? p.Cliente : p.Site;
+            var kEmp = ChaveDaColuna(cliente);
             if (!empresaPorNome.TryGetValue(kEmp, out var empId))
             {
                 empId = "co-" + Guid.NewGuid().ToString("N")[..8];
                 empresaPorNome[kEmp] = empId;
-                novasEmpresas.Add(R(("id", empId), ("nome", p.Cliente), ("segmento", p.Segmento), ("cidade", p.Cidade),
+                novasEmpresas.Add(R(("id", empId), ("nome", cliente), ("segmento", p.Segmento), ("cidade", p.Cidade),
                     ("estado", p.Uf), ("regiao", RegiaoDa(p.Uf))));
             }
             id = "cu-" + Guid.NewGuid().ToString("N")[..8];
             unidadePorChave[p.Chave] = id;
             plantasNovas++;
-            novasUnidades.Add(R(("id", id), ("company_id", empId), ("nome_unidade", p.Site), ("cidade", p.Cidade),
+            novasUnidades.Add(R(("id", id), ("company_id", empId), ("nome_unidade", p.Site.Length > 0 ? p.Site : p.Cidade.Length > 0 ? p.Cidade : cliente), ("cidade", p.Cidade),
                 ("estado", p.Uf), ("segmento", p.Segmento), ("regiao", RegiaoDa(p.Uf)), ("vendedor_id", ""), ("cnpj", "")));
             return id;
         }
@@ -315,10 +334,9 @@ public static class ImportacaoDaBase
         {
             if (plano.Ignoradas.Contains(l.Numero)) continue;
             var chave = Destino(plano.PlantaDaLinha[l.Numero]);
-            var planta = plano.Plantas.TryGetValue(chave, out var pl) ? pl : null;
-            var unidadeId = planta is not null ? UnidadeDa(planta) : unidadePorChave.GetValueOrDefault(chave, "");
-            if (unidadeId.Length == 0) continue;
-            plantasUsadas.Add(unidadeId);
+            var planta = chave.Length > 0 && plano.Plantas.TryGetValue(chave, out var pl) ? pl : null;
+            var unidadeId = planta is not null ? UnidadeDa(planta) : chave.Length > 0 ? unidadePorChave.GetValueOrDefault(chave, "") : "";
+            if (unidadeId.Length > 0) plantasUsadas.Add(unidadeId);
 
             var modelo = l["Modelo"];
             var eqId = "";
@@ -349,7 +367,9 @@ public static class ImportacaoDaBase
                 ("client_unit_id", unidadeId), ("equipment_id", eqId ?? ""),
                 ("quantidade", "1"), ("ano_instalacao", int.TryParse(ano, out var a) ? a.ToString() : ""),
                 ("criticidade", "média"), ("status", StatusDoMotor(situacao)), ("vendedor_id", ""),
-                ("hp_fan_reference_id", ""), ("plant_name", siteDaPlanta), ("city", l.Cidade), ("state", l.Uf),
+                ("hp_fan_reference_id", ""), ("plant_name", siteDaPlanta),
+                ("city", planta is not null && locais.ContainsKey(planta.Chave) ? planta.Cidade : l.Cidade),
+                ("state", planta is not null && locais.ContainsKey(planta.Chave) ? planta.Uf : l.Uf),
                 ("country", l["País"]), ("industry", l["Segmento"]), ("process", ""), ("site_unit", l.Site),
                 ("product_type", l["Tipo"]), ("brand", l["Fabricante"]), ("model_family", modelo), ("designation", ""),
                 ("contract_no", ""), ("serial_no", l["Nº de série"]), ("client_ref_no", ""), ("ga_drawing_no", ""),
@@ -363,6 +383,14 @@ public static class ImportacaoDaBase
         }
 
         if (novasEmpresas.Count > 0) store.WriteBatch("companies", novasEmpresas);
+        // a posição confirmada (latitude, longitude) fica marcada no mapa da planta
+        foreach (var (k, loc) in locais)
+        {
+            if (loc.Lat is not double lat || loc.Lon is not double lon) continue;
+            var uid = unidadePorChave.GetValueOrDefault(Destino(k), "");
+            if (uid.Length == 0 && plano.Plantas.TryGetValue(k, out var pk)) uid = pk.UnidadeId;
+            if (uid.Length > 0) posicoes.Gravar(uid, lat, lon, usuario);
+        }
         if (novasUnidades.Count > 0) store.WriteBatch("clientUnits", novasUnidades);
         if (novosModelos.Count > 0) store.WriteBatch("equipment", novosModelos);
         if (substituir && registros.Count > 0) store.Clear("installedBase");

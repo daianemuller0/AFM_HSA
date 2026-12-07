@@ -65,6 +65,31 @@ public static class MapaDasPlantas
         return (Textos.Simples(c), uf.Length == 2 ? uf : "");
     }
 
+    private static readonly Lazy<Dictionary<string, List<string>>> _nomesPorUf = new(() =>
+    {
+        var d = new Dictionary<string, List<string>>();
+        var caminho = Path.Combine(AppContext.BaseDirectory, CaminhoDasCidades);
+        if (!File.Exists(caminho)) caminho = CaminhoDasCidades;
+        if (!File.Exists(caminho)) return d;
+        foreach (var linha in File.ReadLines(caminho))
+        {
+            if (linha.StartsWith('#')) continue;
+            var p = linha.Split(';');
+            if (p.Length < 4 || p[0] == "UF") continue;
+            var uf = p[0].ToUpperInvariant();
+            if (!d.TryGetValue(uf, out var l)) d[uf] = l = new();
+            l.Add(p[1]);
+        }
+        foreach (var l in d.Values) l.Sort(StringComparer.CurrentCultureIgnoreCase);
+        return d;
+    });
+
+    /// <summary>Os nomes dos municípios de uma UF (para sugerir na correção da cidade).</summary>
+    public static IReadOnlyList<string> CidadesDa(string? uf) =>
+        _nomesPorUf.Value.TryGetValue((uf ?? "").Trim().ToUpperInvariant(), out var l) ? l : Array.Empty<string>();
+
+    public static IReadOnlyCollection<string> Ufs => _nomesPorUf.Value.Keys.OrderBy(k => k).ToList();
+
     /// <summary>A cidade está na base de municípios (o mapa acha a planta pela Cidade e UF).</summary>
     public static bool CidadeConhecida(string? cidade, string? uf)
     {

@@ -579,18 +579,18 @@ public class ImportService
     public ImportacaoDaBase.Plano AnalisarBase(byte[] bytes, string fileName, bool substituir)
     {
         var (header, rows) = LerPlanilha(bytes, fileName);
-        return ImportacaoDaBase.Analisar(header, rows, _companies.All(), _units.All(), _base.All(), substituir);
+        return ImportacaoDaBase.Analisar(header, rows, _companies.All(), _units.All(), _base.All(), substituir,
+            new PosicaoDaPlantaRepository(_store).Todas());
     }
 
     /// <summary>Grava a análise conferida (as parecidas em <paramref name="outrasPlantas"/> viram plantas próprias).</summary>
-    public ImportacaoDaBase.Resultado AplicarBase(ImportacaoDaBase.Plano plano, ISet<string> outrasPlantas, bool substituir) =>
-        ImportacaoDaBase.Aplicar(plano, outrasPlantas, substituir, _store, _companies.All(), _units.All(), _equip.All());
+    public ImportacaoDaBase.Resultado AplicarBase(ImportacaoDaBase.Plano plano, ISet<string> outrasPlantas, bool substituir,
+        IReadOnlyDictionary<string, ImportacaoDaBase.Localizacao> locais, string usuario) =>
+        ImportacaoDaBase.Aplicar(plano, outrasPlantas, substituir, _store, _companies.All(), _units.All(), _equip.All(), locais, usuario);
 
     private ImportResult ImportBaseNova(string[] header, List<string[]> rows, bool sub)
     {
         var plano = ImportacaoDaBase.Analisar(header, rows, _companies.All(), _units.All(), _base.All(), sub);
-        var faltam = ImportacaoDaBase.Obrigatorias.Where(plano.ColunasFaltando.Contains).ToList();
-        if (faltam.Count > 0) return new ImportResult { Ok = false, Message = "Faltam as colunas obrigatórias: " + string.Join(", ", faltam) + "." };
         if (plano.AImportar == 0) return new ImportResult { Ok = false, Message = "Nenhuma linha válida encontrada." };
         var r = ImportacaoDaBase.Aplicar(plano, new HashSet<string>(), sub, _store, _companies.All(), _units.All(), _equip.All());
         return new ImportResult { Ok = true, Count = r.Equipamentos, Message = $"{r.Equipamentos} equipamento(s) importado(s)." };
