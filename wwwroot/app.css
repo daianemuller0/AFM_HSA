@@ -1965,3 +1965,8 @@ tr.tp-sem td { color: var(--muted); }
 .cs-valor-bu { padding-bottom: 10px; font-size: 13.5px; }
 .side-item.side-bu span small { display: block; font-size: 11px; color: var(--muted); }
 tr.memoria-bu td { background: #fff7d6; }
+
+/* período do relatório semanal (Tempo das propostas) */
+.rs-acoes { flex-wrap: wrap; align-items: flex-end; }
+.rs-periodo { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.rs-periodo .cell { min-width: 150px; }

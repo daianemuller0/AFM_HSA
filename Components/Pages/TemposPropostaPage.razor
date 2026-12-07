@@ -23,11 +23,24 @@
             mais de 3 minutos não contam. A meta é metade do tempo de antes.
         </p>
     </div>
-    <div class="page-actions">
+    <div class="page-actions rs-acoes">
+        @* o período do relatório: esta semana (padrão), a semana passada ou datas escolhidas *@
+        <label class="rs-periodo">Período do relatório
+            <select class="cell" @bind="_janela">
+                <option value="esta">Esta semana (@Rotulo(PeriodoDe("esta")))</option>
+                <option value="passada">Semana passada (@Rotulo(PeriodoDe("passada")))</option>
+                <option value="datas">Escolher as datas…</option>
+            </select>
+        </label>
+        @if (_janela == "datas")
+        {
+            <label class="rs-periodo">De <input class="cell" type="date" @bind="_relDe" @bind:format="yyyy-MM-dd" /></label>
+            <label class="rs-periodo">Até <input class="cell" type="date" @bind="_relAte" @bind:format="yyyy-MM-dd" /></label>
+        }
         <button class="btn-ghost" disabled="@_gerando" @onclick="BaixarRelatorio">@(_gerando ? "Gerando…" : "📄 Gerar relatório")</button>
         @if (_podeConfigurar)
         {
-            <button class="btn-primary" disabled="@_gerando" title="Abre o e-mail do relatório desta semana no Outlook, pronto para enviar" @onclick="AbrirEmail">✉ E-mail do relatório</button>
+            <button class="btn-primary" disabled="@_gerando" title="Abre o e-mail do relatório do período escolhido no Outlook, pronto para enviar" @onclick="AbrirEmail">✉ E-mail do relatório</button>
         }
     </div>
 </div>
@@ -324,13 +337,45 @@
 
     private string Modelo => Path.Combine(Ambiente.ContentRootPath, PropostaWord.CaminhoDoModelo);
 
+    // ---- período do relatório ----
+    private string _janela = "esta";
+    private DateTime? _relDe = RelatorioSemanal.InicioDaSemana(DateTime.Today).AddDays(-7);
+    private DateTime? _relAte = RelatorioSemanal.InicioDaSemana(DateTime.Today).AddDays(-1);
+
+    /// <summary>O período de cada opção: esta semana (de segunda até agora), a passada (segunda a domingo) ou as datas escolhidas.</summary>
+    private (DateTime De, DateTime Ate)? PeriodoDe(string janela)
+    {
+        var seg = RelatorioSemanal.InicioDaSemana(DateTime.Today);
+        switch (janela)
+        {
+            case "passada": return (seg.AddDays(-7), seg.AddTicks(-1));
+            case "datas":
+                if (_relDe is not DateTime de || _relAte is not DateTime ate || ate.Date < de.Date) return null;
+                var fim = ate.Date.AddDays(1).AddTicks(-1);
+                return (de.Date, fim > DateTime.Now ? DateTime.Now : fim);
+            default: return (seg, DateTime.Now);
+        }
+    }
+
+    private static string Rotulo((DateTime De, DateTime Ate)? p) => p is { } x ? $"{x.De:dd/MM} a {x.Ate:dd/MM}" : "—";
+
+    /// <summary>O período escolhido; null = datas incompletas ou invertidas (a mensagem já ficou na tela).</summary>
+    private (DateTime De, DateTime Ate)? PeriodoEscolhido()
+    {
+        var p = PeriodoDe(_janela);
+        if (p is null) { _msgOk = false; _msg = "Escolha as datas do relatório: o \"De\" e o \"Até\", com o \"Até\" depois do \"De\"."; }
+        return p;
+    }
+
     private async Task BaixarRelatorio()
     {
-        _gerando = true; _msg = null;
+        _msg = null;
+        if (PeriodoEscolhido() is not { } periodo) return;
+        _gerando = true;
         StateHasChanged();
         try
         {
-            var (_, _, anexo) = await Task.Run(() => RelatorioSemanal.Gerar(Store, Modelo, DateTime.Now));
+            var (_, _, anexo) = await Task.Run(() => RelatorioSemanal.Gerar(Store, Modelo, periodo.Ate, periodo.De));
             await JS.InvokeVoidAsync("appDownload", anexo.Nome, anexo.TipoMime, Convert.ToBase64String(anexo.Conteudo));
             if (!anexo.Nome.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
             { _msgOk = true; _msg = "Relatório gerado em Word: para o PDF, o computador precisa do Microsoft Word ou do LibreOffice."; }
@@ -342,11 +387,13 @@
     /// <summary>O e-mail desta semana aberto no Outlook (com o PDF anexo), para enviar na hora.</summary>
     private async Task AbrirEmail()
     {
-        _gerando = true; _msg = null;
+        _msg = null;
+        if (PeriodoEscolhido() is not { } periodo) return;
+        _gerando = true;
         StateHasChanged();
         try
         {
-            var (_, email, anexo) = await Task.Run(() => RelatorioSemanal.Gerar(Store, Modelo, DateTime.Now));
+            var (_, email, anexo) = await Task.Run(() => RelatorioSemanal.Gerar(Store, Modelo, periodo.Ate, periodo.De));
             if (email.Para.Trim().Length == 0) { _msgOk = false; _msg = "Informe os destinatários do relatório (Para) e salve."; return; }
             var erro = Outlook.Abrir(email, new[] { anexo });
             if (erro is null) { _msgOk = true; _msg = "E-mail do relatório aberto no Outlook."; }

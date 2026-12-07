@@ -101,6 +101,11 @@ public static class RelatorioSemanal
     {
         public double MetaSegundos => ReferenciaMinutos * 60.0 * (double)TempoRepository.Meta;
         public string Periodo => $"{Inicio:dd/MM/yyyy} a {Fim:dd/MM/yyyy}";
+        /// <summary>Uma semana (segunda a domingo, ou até hoje) ou um período escolhido.</summary>
+        public bool EhSemana => Inicio.DayOfWeek == DayOfWeek.Monday && (Fim - Inicio).TotalDays < 7;
+        /// <summary>"semana" ou "período", para os textos.</summary>
+        public string Janela => EhSemana ? "semana" : "período";
+        public string NaJanela => EhSemana ? "na semana" : "no período";
         public decimal ValorEnviado => Enviadas.Sum(p => p.Oferta.TotalReais);
         public decimal ValorConsolidado => Consolidadas.Sum(p => p.Oferta.TotalReais);
     }
@@ -112,9 +117,9 @@ public static class RelatorioSemanal
     public static DateTime SextaDaSemana(DateTime dia) => InicioDaSemana(dia).AddDays(4);
 
     public static Dados Montar(IReadOnlyList<TempoProposta> tempos, int referenciaMinutos, IReadOnlyList<CommercialOffer> ofertas,
-        IReadOnlyDictionary<string, FollowUpDaProposta> followUps, DateTime ate)
+        IReadOnlyDictionary<string, FollowUpDaProposta> followUps, DateTime ate, DateTime? de = null)
     {
-        var inicio = InicioDaSemana(ate);
+        var inicio = de?.Date ?? InicioDaSemana(ate);
         var primeiras = TempoRepository.PrimeiraDeCada(tempos);   // só as que já geraram documento
         bool Na(TempoProposta t, DateTime de, DateTime a) => t.FimComoData is { } d && d >= de && d <= a;
         var clientes = ofertas.GroupBy(o => o.Id).ToDictionary(g => g.Key, g => g.First().ClientName);
@@ -188,7 +193,8 @@ public static class RelatorioSemanal
 
     private static string Assunto(Dados d) => $"Relatório semanal · Propostas AFM HSA · {d.Inicio:dd/MM} a {d.Fim:dd/MM/yyyy}";
 
-    public static string NomeDoArquivo(Dados d, string extensao) => $"Relatorio_Semanal_Propostas_{d.Inicio:yyyy-MM-dd}.{extensao}";
+    public static string NomeDoArquivo(Dados d, string extensao) =>
+        d.EhSemana ? $"Relatorio_Semanal_Propostas_{d.Inicio:yyyy-MM-dd}.{extensao}" : $"Relatorio_Propostas_{d.Inicio:yyyy-MM-dd}_a_{d.Fim:yyyy-MM-dd}.{extensao}";
 
     // ================= Word / PDF no modelo Howden =================
 
@@ -234,16 +240,16 @@ public static class RelatorioSemanal
     {
         b.Append(Texto("RELATÓRIO SEMANAL", 9, true, "007A9E", depois: 40));
         b.Append(Texto("Propostas comerciais · AFM HSA", 22, true, AzulHowden, depois: 60));
-        b.Append(Texto($"Semana de {d.Periodo} · gerado em {d.GeradoEm:dd/MM/yyyy HH:mm}", 10, false, "4B5563", depois: 240));
+        b.Append(Texto($"{(d.EhSemana ? "Semana" : "Período")} de {d.Periodo} · gerado em {d.GeradoEm:dd/MM/yyyy HH:mm}", 10, false, "4B5563", depois: 240));
 
         // resumo
-        b.Append(Faixa("Resumo da semana"));
+        b.Append(Faixa(d.EhSemana ? "Resumo da semana" : "Resumo do período"));
         var kpis = new List<(string, string, string)>
         {
             ("Propostas montadas", d.DaSemana.Count.ToString(Br), "primeiro Word de cada número e revisão"),
-            ("Tempo mediano", Minutos(d.MedianaSemana), "todas as propostas da semana"),
+            ("Tempo mediano", Minutos(d.MedianaSemana), $"todas as propostas {(d.EhSemana ? "da semana" : "do período")}"),
             ("Proposta nova", Minutos(d.MedianaNovaSemana), $"{d.NovasSemana} nova(s) · meta {(d.ReferenciaMinutos > 0 ? Minutos(d.MetaSegundos) : "—")}"),
-            ("Meta (50% de antes)", ResultadoDaMeta(d, d.MedianaNovaSemana, d.NovasSemana), "na semana, propostas novas"),
+            ("Meta (50% de antes)", ResultadoDaMeta(d, d.MedianaNovaSemana, d.NovasSemana), $"{d.NaJanela}, propostas novas"),
             ("Enviadas ao cliente", d.Enviadas.Count.ToString(Br), Reais(d.ValorEnviado)),
             ("Consolidadas (vendidas)", d.Consolidadas.Count.ToString(Br), Reais(d.ValorConsolidado)),
         };
@@ -251,8 +257,8 @@ public static class RelatorioSemanal
         b.Append(Texto($"Últimos 30 dias: proposta nova em {Minutos(d.MedianaNova30)} (mediana de {d.Novas30}) · meta {ResultadoDaMeta(d, d.MedianaNova30, d.Novas30)}.", 9, false, "4B5563", antes: 80, depois: 200));
 
         // tempo de cada proposta
-        b.Append(Faixa("Tempo de cada proposta montada na semana"));
-        if (d.DaSemana.Count == 0) b.Append(Texto("Nenhuma proposta montada na semana.", 10, false, "4B5563", depois: 200));
+        b.Append(Faixa($"Tempo de cada proposta montada {d.NaJanela}"));
+        if (d.DaSemana.Count == 0) b.Append(Texto($"Nenhuma proposta montada {d.NaJanela}.", 10, false, "4B5563", depois: 200));
         else
             b.Append(Tabela(new[] { "Data", "Proposta", "Cliente", "Quem", "Origem", "Itens", "Tempo", "Etapa mais longa" },
                 d.DaSemana.Select(m =>
@@ -273,7 +279,7 @@ public static class RelatorioSemanal
         b.Append(Faixa("Por pessoa"));
         if (d.PorPessoa.Count == 0) b.Append(Texto("Sem medições nos últimos 30 dias.", 10, false, "4B5563", depois: 200));
         else
-            b.Append(Tabela(new[] { "Quem", "Propostas na semana", "Mediana na semana", "Propostas em 30 dias", "Mediana em 30 dias" },
+            b.Append(Tabela(new[] { "Quem", $"Propostas {d.NaJanela}", $"Mediana {d.NaJanela}", "Propostas em 30 dias", "Mediana em 30 dias" },
                 d.PorPessoa.Select(p => new[] { p.Nome, p.Semana.ToString(Br), Minutos(p.MedianaSemana), p.Trinta.ToString(Br), Minutos(p.MedianaTrinta) }).ToList(),
                 new[] { 1, 2, 3, 4 }, new[] { 32, 17, 17, 17, 17 }));
 
@@ -287,16 +293,16 @@ public static class RelatorioSemanal
             }).ToList(), new[] { 1, 2, 3 }, new[] { 22, 14, 20, 20, 24 }));
 
         // movimento comercial
-        b.Append(Faixa("Propostas enviadas ao cliente na semana"));
-        if (d.Enviadas.Count == 0) b.Append(Texto("Nenhuma proposta marcada como enviada na semana.", 10, false, "4B5563", depois: 200));
+        b.Append(Faixa($"Propostas enviadas ao cliente {d.NaJanela}"));
+        if (d.Enviadas.Count == 0) b.Append(Texto($"Nenhuma proposta marcada como enviada {d.NaJanela}.", 10, false, "4B5563", depois: 200));
         else
             b.Append(Tabela(new[] { "Data", "Proposta", "Cliente", "Vendedor", "Valor (R$)" },
                 d.Enviadas.Select(p => new[] { p.Data.ToString("dd/MM"), $"{p.Oferta.OfferCode} rev {PropostaWord.Ou(p.Oferta.Revisao, "0")}", p.Oferta.ClientName,
                     PropostaWord.Ou(p.Oferta.Vendedor, p.Oferta.PreparedBy), Reais(p.Oferta.TotalReais) })
                     .Append(new[] { "", "Total", "", "", Reais(d.ValorEnviado) }).ToList(), new[] { 4 }, new[] { 10, 24, 32, 16, 18 }, totalNaUltima: true));
 
-        b.Append(Faixa("Propostas consolidadas (vendidas) na semana"));
-        if (d.Consolidadas.Count == 0) b.Append(Texto("Nenhuma proposta consolidada na semana.", 10, false, "4B5563", depois: 200));
+        b.Append(Faixa($"Propostas consolidadas (vendidas) {d.NaJanela}"));
+        if (d.Consolidadas.Count == 0) b.Append(Texto($"Nenhuma proposta consolidada {d.NaJanela}.", 10, false, "4B5563", depois: 200));
         else
             b.Append(Tabela(new[] { "Data", "Proposta", "Cliente", "Projeto (PV)", "Pedido", "Valor (R$)" },
                 d.Consolidadas.Select(p => new[] { p.Data.ToString("dd/MM"), $"{p.Oferta.OfferCode} rev {Consolidacao.Revisao(p.Oferta)}", p.Oferta.ClientName,
@@ -412,7 +418,7 @@ public static class RelatorioSemanal
         var sb = new StringBuilder();
         sb.Append("<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#1f2937\">");
         sb.Append("<p>Olá,</p>");
-        sb.Append($"<p>Segue o relatório semanal das propostas comerciais do AFM HSA, semana de <b>{H(d.Periodo)}</b>. O relatório completo está no {(temPdf ? "PDF" : "Word")} anexo.</p>");
+        sb.Append($"<p>Segue o relatório semanal das propostas comerciais do AFM HSA, {d.Janela} de <b>{H(d.Periodo)}</b>. O relatório completo está no {(temPdf ? "PDF" : "Word")} anexo.</p>");
         sb.Append($"<table cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;margin:12px 0\"><tr>");
         void Kpi(string rotulo, string valor, string sub) =>
             sb.Append($"<td style=\"background:#f3f6fa;border-left:4px solid #{AzulHowden};padding:10px 14px;vertical-align:top\">" +
@@ -428,7 +434,7 @@ public static class RelatorioSemanal
 
         if (d.DaSemana.Count > 0)
         {
-            sb.Append($"<p style=\"margin:14px 0 4px;font-weight:bold;color:#{AzulHowden}\">Propostas montadas na semana</p>");
+            sb.Append($"<p style=\"margin:14px 0 4px;font-weight:bold;color:#{AzulHowden}\">Propostas montadas {d.NaJanela}</p>");
             sb.Append("<table cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:12px\">");
             sb.Append($"<tr>{string.Concat(new[] { "Data", "Proposta", "Cliente", "Quem", "Tempo" }.Select(c2 => $"<th style=\"background:#{AzulHowden};color:#fff;text-align:left;padding:5px 10px\">{c2}</th>"))}</tr>");
             var i = 0;
@@ -443,18 +449,18 @@ public static class RelatorioSemanal
         }
         sb.Append("<p style=\"margin-top:14px\">Este e-mail é enviado automaticamente toda sexta-feira pelo sistema AFM HSA.</p></div>");
 
-        var texto = $"Relatório semanal das propostas AFM HSA, semana de {d.Periodo}: {d.DaSemana.Count} proposta(s) montada(s), " +
+        var texto = $"Relatório semanal das propostas AFM HSA, {d.Janela} de {d.Periodo}: {d.DaSemana.Count} proposta(s) montada(s), " +
                     $"tempo mediano {Minutos(d.MedianaSemana)}; {d.Enviadas.Count} enviada(s) ({Reais(d.ValorEnviado)}); " +
                     $"{d.Consolidadas.Count} consolidada(s) ({Reais(d.ValorConsolidado)}). Relatório completo em anexo.";
         return new EmailDaProposta(c.Para, c.Cc, Assunto(d), sb.ToString(), texto);
     }
 
     /// <summary>Monta tudo (dados, Word/PDF e e-mail) com o que está gravado agora.</summary>
-    public static (Dados Dados, EmailDaProposta Email, AnexoDoEmail Anexo) Gerar(ParquetStore store, string caminhoDoModelo, DateTime ate)
+    public static (Dados Dados, EmailDaProposta Email, AnexoDoEmail Anexo) Gerar(ParquetStore store, string caminhoDoModelo, DateTime ate, DateTime? de = null)
     {
         var tempos = new TempoRepository(store);
         var ofertas = new OfferRepository(store).All();
-        var d = Montar(tempos.Todos(), tempos.MinutosDeReferencia(), ofertas, new FollowUpRepository(store).Todos(), ate);
+        var d = Montar(tempos.Todos(), tempos.MinutosDeReferencia(), ofertas, new FollowUpRepository(store).Todos(), ate, de);
         var docx = Docx(d, caminhoDoModelo);
         var pdf = Pdf(docx);
         var anexo = pdf is not null
