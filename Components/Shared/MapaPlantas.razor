@@ -40,21 +40,43 @@
         </div>
         <div class="mapa-resumo">
             <span><strong>@Visiveis.Count(p => p.Lat is not null)</strong> no mapa</span>
+            @if (Visiveis.Count(p => p.Lat is null) is > 0 and var faltam) { <span class="mapa-resumo-falta"><strong>@faltam</strong> sem localização</span> }
             <span><strong>@Visiveis.Sum(p => p.Equipamentos)</strong> equipamentos</span>
             <span><strong>@Fmt.Brl(Visiveis.Sum(p => p.Valor))</strong> em oportunidades</span>
         </div>
-        @{ var semLocal = Visiveis.Where(p => p.Lat is null || p.Origem == MapaDasPlantas.Estado).ToList(); }
-        @if (semLocal.Count > 0)
+        @{
+            // as plantas que o mapa não acha pela Cidade e UF: todas, para indicar no mapa
+            var semPosicao = Visiveis.Where(p => p.Lat is null).OrderBy(p => p.Empresa).ThenBy(p => p.Nome).ToList();
+            var noEstado = Visiveis.Where(p => p.Origem == MapaDasPlantas.Estado).OrderBy(p => p.Empresa).ThenBy(p => p.Nome).ToList();
+        }
+        @if (semPosicao.Count + noEstado.Count > 0)
         {
             <div class="mapa-sem">
-                <div class="pend-etapa">Sem localização exata (@semLocal.Count)</div>
-                @foreach (var p in semLocal.Take(30))
+                <div class="mapa-sem-cab">📍 Indique no mapa (@(semPosicao.Count + noEstado.Count))</div>
+                <div class="nota">Clique em "indicar" e depois no ponto do mapa onde fica a planta.</div>
+                @if (semPosicao.Count > 0)
                 {
-                    <div class="mapa-item">
-                        <span class="bola" style="background:@p.Cor"></span>
-                        <span class="mapa-item-txt"><strong>@p.Nome</strong><small>@(p.Cidade.Length > 0 ? $"{p.Cidade} {p.Uf}" : "sem cidade")@(p.Origem == MapaDasPlantas.Estado ? " · no centro do estado" : "")</small></span>
-                        <button class="btn-link" @onclick="() => Marcar(p.Id)">marcar no mapa</button>
-                    </div>
+                    <div class="pend-etapa">Sem localização (@semPosicao.Count) — não aparecem no mapa</div>
+                    @foreach (var p in semPosicao)
+                    {
+                        <div class="mapa-item @(_marcando == p.Id ? "marcando" : "")">
+                            <span class="bola" style="background:@p.Cor"></span>
+                            <span class="mapa-item-txt"><strong>@p.Nome</strong><small>@p.Empresa · @(p.Cidade.Length > 0 || p.Uf.Length > 0 ? $"{p.Cidade} {p.Uf}".Trim() : "sem cidade e UF")</small></span>
+                            <button class="btn-link" @onclick="() => Marcar(p.Id)">indicar</button>
+                        </div>
+                    }
+                }
+                @if (noEstado.Count > 0)
+                {
+                    <div class="pend-etapa">Cidade não encontrada (@noEstado.Count) — no centro do estado</div>
+                    @foreach (var p in noEstado)
+                    {
+                        <div class="mapa-item @(_marcando == p.Id ? "marcando" : "")">
+                            <span class="bola" style="background:@p.Cor"></span>
+                            <span class="mapa-item-txt"><strong>@p.Nome</strong><small>@p.Empresa · @(p.Cidade.Length > 0 ? p.Cidade : "sem cidade") @p.Uf</small></span>
+                            <button class="btn-link" @onclick="() => Marcar(p.Id)">indicar</button>
+                        </div>
+                    }
                 }
             </div>
         }

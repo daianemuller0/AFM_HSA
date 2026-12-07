@@ -1287,7 +1287,10 @@ tr.inativo td { color: #9aa5b1; }
 .bola { width: 11px; height: 11px; border-radius: 50%; display: inline-block; flex: none; border: 2px solid #fff; box-shadow: 0 0 0 1px #0002; }
 .mapa-resumo { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
 .mapa-resumo strong { color: var(--secondary); }
-.mapa-sem { border: 1px dashed #f59e0b; background: #fffbeb; border-radius: 10px; padding: 8px; max-height: 180px; overflow: auto; flex: none; }
+.mapa-sem { border: 1px dashed #f59e0b; background: #fffbeb; border-radius: 10px; padding: 8px; max-height: 320px; overflow: auto; flex: none; }
+.mapa-sem-cab { font-weight: 700; color: #92400e; font-size: 13.5px; }
+.mapa-sem .mapa-item.marcando { background: #fde68a; border-radius: 8px; }
+.mapa-resumo-falta strong { color: #b45309; }
 .mapa-lista { overflow: auto; flex: 1; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
 .mapa-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid #eef2f6; font-size: 12.5px; }
 .mapa-item.clicavel { cursor: pointer; }

@@ -231,6 +231,9 @@ else
 @code {
     private string _aba = "plantas";
 
+    /// <summary>/clientes?aba=mapa abre direto no mapa (o link da importação da base).</summary>
+    [SupplyParameterFromQuery(Name = "aba")] public string? Aba { get; set; }
+
     private const string NovoCliente = "__novo__";
 
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
@@ -263,6 +266,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        if (Aba is "mapa" or "equipamentos" or "plantas") _aba = Aba;
         if (AuthState is not null)
         {
             var user = (await AuthState).User;
