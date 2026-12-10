@@ -28,6 +28,8 @@ internal sealed class PreenchimentoDaProposta
 
     /// <summary>Os Termos e Condições da HCHL / HPU (vazio = sem o arquivo).</summary>
     private readonly IReadOnlyList<TermosDasBusDeFora.Bloco> _termos;
+    /// <summary>Os Termos e Condições Padrão em português (propostas em português, antes de Informações Adicionais).</summary>
+    private readonly IReadOnlyList<TermosDasBusDeFora.Bloco> _termosPt;
 
     /// <summary>HCHL ou HPU: a proposta é da Howden Chile / Peru (líquido + IVA / IGV, termos no fim).</summary>
     private bool DeFora => FaturamentoDaBu.ImpostoLocal(_o.Bu) is not null;
@@ -36,9 +38,11 @@ internal sealed class PreenchimentoDaProposta
     private bool OutroPais => FaturamentoDaBu.OutroPais(_o.Estado);
     private static readonly CultureInfo Br = new("pt-BR");
 
-    public PreenchimentoDaProposta(WordprocessingDocument doc, DadosDaPropostaWord dados, IReadOnlyList<TermosDasBusDeFora.Bloco>? termos = null)
+    public PreenchimentoDaProposta(WordprocessingDocument doc, DadosDaPropostaWord dados, IReadOnlyList<TermosDasBusDeFora.Bloco>? termos = null,
+        IReadOnlyList<TermosDasBusDeFora.Bloco>? termosPt = null)
     {
         _termos = termos ?? Array.Empty<TermosDasBusDeFora.Bloco>();
+        _termosPt = termosPt ?? Array.Empty<TermosDasBusDeFora.Bloco>();
         _doc = doc;
         _d = dados;
         _o = dados.Oferta;
@@ -74,6 +78,7 @@ internal sealed class PreenchimentoDaProposta
         SoAComercial();
         TirarAssessoria();
         TermosNoFim();
+        TermosEmPortugues();
         Indice();
         Traduzir();
         TirarRealce();
@@ -1363,6 +1368,35 @@ internal sealed class PreenchimentoDaProposta
             anterior = b.Tipo;
         }
     }
+
+    /// <summary>
+    /// Propostas em português (HSA): os Termos e Condições Padrão para a Venda
+    /// de Bens e Serviços entram antes de Informações Adicionais, começando numa
+    /// página nova. Inglês, espanhol e as BUs de fora (que têm os seus) não.
+    /// </summary>
+    private void TermosEmPortugues()
+    {
+        if (_idioma != IdiomasDaProposta.Portugues || DeFora || _termosPt.Count == 0) return;
+        var adicionais = Titulo1("Informações Adicionais");
+        if (adicionais is null) return;
+        OpenXmlElement inicio = Anterior(adicionais) is { } numero ? numero : adicionais;
+        // a quebra de página que abre Informações Adicionais: os termos entram antes dela
+        var quebraDasAdicionais = inicio.PreviousSibling() is Paragraph q && Texto(q).Trim().Length == 0
+            && q.Descendants<Break>().Any(b => b.Type?.Value == BreakValues.Page) ? q : null;
+        OpenXmlElement ancora = quebraDasAdicionais ?? inicio;
+
+        ancora.InsertBeforeSelf(QuebraDePagina());
+        char anterior = ' ';
+        foreach (var b in _termosPt)
+        {
+            ancora.InsertBeforeSelf(ParagrafoDosTermos(b, anterior));
+            anterior = b.Tipo;
+        }
+        // sem a quebra no modelo, Informações Adicionais começa numa página nova mesmo assim
+        if (quebraDasAdicionais is null) ancora.InsertBeforeSelf(QuebraDePagina());
+    }
+
+    private static Paragraph QuebraDePagina() => new(new Run(new Break { Type = BreakValues.Page }));
 
     private static Paragraph ParagrafoDosTermos(TermosDasBusDeFora.Bloco b, char anterior)
     {

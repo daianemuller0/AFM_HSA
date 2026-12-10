@@ -14,12 +14,19 @@ public static class TermosDasBusDeFora
 {
     public const string Arquivo = "termos-hchl-hpu-es.txt";
 
+    /// <summary>
+    /// Os "Termos e Condições Padrão para a Venda de Bens e Serviços", em
+    /// português: entram nas propostas em português (HSA) antes de
+    /// Informações Adicionais. Mesmo formato do arquivo da HCHL / HPU.
+    /// </summary>
+    public const string ArquivoPt = "termos-pt.txt";
+
     public sealed record Bloco(char Tipo, string Texto, string Termo = "");
 
     /// <summary>Lê o arquivo da pasta dos modelos (vazio = sem o arquivo: a proposta sai sem os termos).</summary>
-    public static IReadOnlyList<Bloco> Ler(string pastaDosModelos)
+    public static IReadOnlyList<Bloco> Ler(string pastaDosModelos, string arquivo = Arquivo)
     {
-        var caminho = Path.Combine(pastaDosModelos, Arquivo);
+        var caminho = Path.Combine(pastaDosModelos, arquivo);
         if (!File.Exists(caminho)) return Array.Empty<Bloco>();
         var blocos = new List<Bloco>();
         foreach (var linha in File.ReadAllLines(caminho))

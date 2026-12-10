@@ -127,8 +127,10 @@ public static class PropostaWord
 
         using (var doc = WordprocessingDocument.Open(fluxo, true))
         {
-            var termos = TermosDasBusDeFora.Ler(Path.GetDirectoryName(Path.GetFullPath(caminhoDoModelo)) ?? ".");
-            new PreenchimentoDaProposta(doc, dados, termos).Preencher();
+            var pasta = Path.GetDirectoryName(Path.GetFullPath(caminhoDoModelo)) ?? ".";
+            var termos = TermosDasBusDeFora.Ler(pasta);
+            var termosPt = TermosDasBusDeFora.Ler(pasta, TermosDasBusDeFora.ArquivoPt);
+            new PreenchimentoDaProposta(doc, dados, termos, termosPt).Preencher();
         }
         return fluxo.ToArray();
     }

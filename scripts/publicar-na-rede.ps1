@@ -88,6 +88,7 @@ $faltando = @(
     'wwwroot\modelos\proposta-comercial.docx',
     'wwwroot\modelos\pricing.xlsm',
     'wwwroot\modelos\termos-hchl-hpu-es.txt',
+    'wwwroot\modelos\termos-pt.txt',
     'wwwroot\dados\municipios.csv',
     'Data\seed.json'
 ) | Where-Object { -not (Test-Path (Join-Path $pastaApp $_)) }
