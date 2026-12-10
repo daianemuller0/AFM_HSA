@@ -62,6 +62,10 @@
             {
                 <button class="btn-ghost" title="Só o administrador: devolve à lista o que estava num backup" @onclick="AbrirRestaurar">↺ Restaurar backup</button>
             }
+            @if (_ventiladores)
+            {
+                <button class="btn-ghost" title="Só o administrador: a planilha veio com Aplicador e Market Segments trocados" @onclick="AbrirInverter">⇄ Inverter Aplicador / Market Segments</button>
+            }
         }
     </div>
     <label class="dropzone @(_arrastando ? "arrastando" : "")" @ondragenter="() => _arrastando = true" @ondragleave="() => _arrastando = false"
@@ -72,6 +76,51 @@
             <small>.xlsx, .xls ou .csv · as colunas do modelo @(_ventiladores ? "de ventiladores" : "de compressores"); @(_ventiladores ? "o mesmo cliente, CRM, data, modelo, part number, localização e escopo atualiza" : "a mesma proposta, revisão, cliente, part number e serial atualiza") em vez de duplicar</small></span>
     </label>
 </div>
+@if (_invertendo && _adm && _ventiladores)
+{
+    @* a planilha veio com as duas colunas trocadas: inverte só nas linhas importadas no dia escolhido *@
+    <div class="panel excluir-barra inverter-barra" role="dialog" aria-label="Inverter Aplicador e Market Segments">
+        <div>
+            <strong>Inverter Aplicador e Market Segments</strong>
+            <span class="nota"> · só nas referências importadas de planilha no dia escolhido; antes, a lista é salva em backup</span>
+        </div>
+        @if (_importacoes.Count == 0)
+        {
+            <span class="nota">Nenhuma referência importada de planilha.</span>
+        }
+        else
+        {
+            <label class="inv-dia">Importadas em
+                <select class="cell" @bind="_diaInverter">
+                    @foreach (var (dia, lista) in _importacoes.OrderByDescending(x => x.Key))
+                    {
+                        <option value="@dia.ToString("yyyy-MM-dd")">@dia.ToString("dd/MM/yyyy") — @lista.Count referência(s)</option>
+                    }
+                </select>
+            </label>
+            @if (ExemplosDoDia() is { Count: > 0 } ex)
+            {
+                <table class="grid inv-exemplos">
+                    <thead><tr><th>Cliente</th><th>Aplicador hoje → fica</th><th>Market Segments hoje → fica</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in ex)
+                        {
+                            <tr>
+                                <td>@Traco(r.Cliente)</td>
+                                <td>@Traco(r.Aplicador) → <strong>@Traco(r.MarketSegments)</strong></td>
+                                <td>@Traco(r.MarketSegments) → <strong>@Traco(r.Aplicador)</strong></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            <div class="inv-acoes">
+                <button class="btn-primary" disabled="@_gravandoInversao" @onclick="Inverter">⇄ Inverter em @(_importacoes.GetValueOrDefault(DiaInverter)?.Count ?? 0) referência(s)</button>
+                <button class="btn-link" @onclick="() => _invertendo = false">cancelar</button>
+            </div>
+        }
+    </div>
+}
 @if (_excluindo && _adm)
 {
     <div class="panel excluir-barra excluir-base" role="alertdialog" aria-label="Excluir a base de referências">
@@ -323,7 +372,7 @@
     {
         if (_ventiladores == ventiladores) return;
         _ventiladores = ventiladores;
-        _filtro = ""; _msg = null; _avisos = new(); _excluindo = false; _restaurando = false; _limite = 500;
+        _filtro = ""; _msg = null; _avisos = new(); _excluindo = false; _restaurando = false; _invertendo = false; _limite = 500;
         _todas = Refs.Todas();
         if (_adm) _backups = Refs.Backups();
         Nav.NavigateTo(ventiladores ? "/referencias-custo?base=ventiladores" : "/referencias-custo", replace: true);
@@ -469,6 +518,41 @@
     private bool _excluindo;
     private string _senha = "";
     private string? _erroExcluir;
+
+    // ---- inverter Aplicador / Market Segments de uma importação ----
+    private bool _invertendo, _gravandoInversao;
+    private Dictionary<DateOnly, List<ReferenciaDeCusto>> _importacoes = new();
+    private string _diaInverter = "";
+
+    private DateOnly DiaInverter => DateOnly.TryParseExact(_diaInverter, "yyyy-MM-dd", out var d) ? d : default;
+
+    private void AbrirInverter()
+    {
+        _invertendo = true; _excluindo = false; _restaurando = false; _msg = null;
+        _importacoes = Refs.ImportadasPorDia();
+        var hoje = DateOnly.FromDateTime(DateTime.Today);
+        var padrao = _importacoes.ContainsKey(hoje) ? hoje : _importacoes.Keys.DefaultIfEmpty().Max();
+        _diaInverter = padrao.ToString("yyyy-MM-dd");
+    }
+
+    private List<ReferenciaDeCusto> ExemplosDoDia() =>
+        (_importacoes.GetValueOrDefault(DiaInverter) ?? new())
+            .Where(r => r.Aplicador.Length > 0 || r.MarketSegments.Length > 0).Take(5).ToList();
+
+    private void Inverter()
+    {
+        _gravandoInversao = true;
+        try
+        {
+            var n = Refs.InverterAplicadorEMercado(DiaInverter, _usuario);
+            _todas = Refs.Todas();
+            _invertendo = false;
+            _msgOk = true;
+            _msg = $"Aplicador e Market Segments invertidos em {n} referência(s) importadas em {DiaInverter:dd/MM/yyyy}. A lista de antes ficou em backup na pasta de dados.";
+        }
+        catch (Exception ex) { _msgOk = false; _msg = "Não deu para inverter: " + ex.Message; }
+        finally { _gravandoInversao = false; }
+    }
 
     private void AbrirExcluir() { _excluindo = true; _restaurando = false; _senha = ""; _erroExcluir = null; _msg = null; }
 

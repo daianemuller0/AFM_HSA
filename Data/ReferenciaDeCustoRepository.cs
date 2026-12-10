@@ -226,6 +226,40 @@ public class ReferenciaDeCustoRepository
         return ids.Count;
     }
 
+    // ================= corrigir uma importação (colunas trocadas) =================
+
+    /// <summary>As referências vindas de planilha, pelo dia (horário local) em que foram gravadas pela última vez.</summary>
+    public Dictionary<DateOnly, List<ReferenciaDeCusto>> ImportadasPorDia()
+    {
+        var ultimo = new Dictionary<string, (long Ts, bool Apagado)>();
+        foreach (var (id, ts, apagado, _) in _store.ReadHistory(_entidade, "id", r => Fmt.S(r, 0)))
+            ultimo[id] = (ts, apagado);
+        return Todas()
+            .Where(r => r.Origem == OrigemPlanilha && ultimo.TryGetValue(r.Id, out var u) && !u.Apagado)
+            .GroupBy(r => DateOnly.FromDateTime(new DateTime(ultimo[r.Id].Ts, DateTimeKind.Utc).ToLocalTime()))
+            .ToDictionary(g => g.Key, g => g.ToList());
+    }
+
+    /// <summary>
+    /// Troca o Aplicador pelo Market Segments (e vice-versa) nas referências
+    /// importadas no dia — para a planilha que veio com as duas colunas
+    /// invertidas. Antes, guarda o backup da base. Devolve quantas mudaram.
+    /// </summary>
+    public int InverterAplicadorEMercado(DateOnly dia, string usuario)
+    {
+        var doDia = ImportadasPorDia().GetValueOrDefault(dia) ?? new();
+        if (doDia.Count == 0) return 0;
+        var pasta = PastaDosBackups;
+        Directory.CreateDirectory(pasta);
+        var carimbo = DateTime.Now.ToString("yyyy-MM-dd_HHmmss", CultureInfo.InvariantCulture);
+        File.WriteAllBytes(Path.Combine(pasta, $"{_nomeDoBackup}_{carimbo}_antes_da_inversao.xlsx"), Planilha(Todas()));
+        foreach (var r in doDia) (r.Aplicador, r.MarketSegments) = (r.MarketSegments, r.Aplicador);
+        GravarVarias(doDia);
+        File.AppendAllText(Path.Combine(pasta, "correcoes.log"),
+            $"{DateTime.Now:dd/MM/yyyy HH:mm:ss}\t{usuario}\tinverteu Aplicador e Market Segments\t{doDia.Count} referência(s) importadas em {dia:dd/MM/yyyy}{Environment.NewLine}");
+        return doDia.Count;
+    }
+
     // ================= excluir a base (administrador, com senha e backup) =================
 
     /// <summary>SHA-256 da senha de excluir a base (a senha não fica escrita no código).</summary>

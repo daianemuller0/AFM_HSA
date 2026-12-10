@@ -40,7 +40,6 @@ public static class Acessos
         new("referencias", "Referências de preço", "Comercial", new[] { "/referencias-custo" }),
         new("intercompany", "Cotação Intercompany", "Comercial", new[] { "/cotacao-intercompany" }),
         new("tempos", "Tempo das propostas", "Comercial", new[] { "/tempos-proposta" }),
-        new("historico", "Histórico Aftermarket", "Comercial", new[] { "/historico" }),
         new("clientes", "Clientes e Unidades", "Controle", new[] { "/clientes", "/equipamentos", "/base-instalada" }),
         new("nacionalizacao", "Nacionalização", "Controle", new[] { "/nacionalizacao" }),
         new("dados", "Dados e Importação", "Controle", new[] { "/dados-marca", "/vendedores", "/marca", "/importar", "/conversao", "/pecas" }),

@@ -171,9 +171,9 @@ public static class BackendHost
         // --- Endpoints de login/logout (precisam do HttpContext para gravar o cookie) ---
         // Login GERAL: uma credencial única para toda a equipe, definida no appsettings.json
         // (chaves Auth:Usuario e Auth:Senha).
-        // as telas da antiga Gestão de Vendas saíram do programa: endereços salvos levam ao início
+        // as telas da antiga Gestão de Vendas (e o Histórico Aftermarket) saíram do programa: endereços salvos levam ao início
         foreach (var antiga in new[] { "/dashboard", "/carteira", "/diretoria", "/conversoes", "/visitas", "/visitas/nova",
-                     "/alertas", "/oportunidades", "/oportunidades/{*resto}", "/planejamento", "/previsao" })
+                     "/alertas", "/oportunidades", "/oportunidades/{*resto}", "/planejamento", "/previsao", "/historico" })
             app.MapGet(antiga, () => Results.Redirect("/"));
 
         app.MapPost("/auth/login", async (HttpContext http, IConfiguration cfg, AfmHsa.Data.AppUserRepository users) =>
