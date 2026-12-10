@@ -119,13 +119,22 @@ public class ReferenciaDeCustoRepository
         DeVentiladores = deVentiladores;
     }
 
-    public List<ReferenciaDeCusto> Todas() => _store
-        .ReadLatest(_entidade,
-            "id, part_number, descricao, valor, ta, data, modelo, serial_number, origem, proposta_id, proposta, cliente, usuario, " +
+    private const string ColunasDaReferencia = "id, part_number, descricao, valor, ta, data, modelo, serial_number, origem, proposta_id, proposta, cliente, usuario, " +
             "revisao, plantas, estado, intercompany, quantidade, preco_unit_liquido, preco_total_liquido, moeda, " +
             "numero_af, venda_por, valor_pacote, base_custo, moeda_custo, qtd_itens_pacote, " +
-            "ultimo_fornecimento, escopo, aplicador, market_segments, obs, crm, status, localizacao, valor_reais",
-            r => new ReferenciaDeCusto
+            "ultimo_fornecimento, escopo, aplicador, market_segments, obs, crm, status, localizacao, valor_reais";
+
+    public List<ReferenciaDeCusto> Todas() => _store
+        .ReadLatest(_entidade, ColunasDaReferencia, Ler)
+        .Select(SepararRevisao)
+        .OrderByDescending(r => r.Data).ThenByDescending(r => r.Proposta)
+        .ToList();
+
+    /// <summary>Só as referências gravadas por uma proposta (sem montar a base inteira).</summary>
+    public List<ReferenciaDeCusto> DaProposta(string propostaId) => propostaId.Length == 0 ? new()
+        : _store.ReadLatest(_entidade, ColunasDaReferencia, Ler, onde: r => !r.IsDBNull(9) && r.GetString(9) == propostaId).Select(SepararRevisao).ToList();
+
+    private static ReferenciaDeCusto Ler(System.Data.IDataReader r) => new ReferenciaDeCusto
             {
                 Id = Fmt.S(r, 0), PartNumber = Fmt.S(r, 1), Descricao = Fmt.S(r, 2), Valor = Fmt.Dec(Fmt.S(r, 3)),
                 Ta = Fmt.Dec(Fmt.S(r, 4)), Data = Fmt.S(r, 5), Modelo = Fmt.S(r, 6), SerialNumber = Fmt.S(r, 7),
@@ -137,10 +146,7 @@ public class ReferenciaDeCustoRepository
                 MoedaCusto = Fmt.S(r, 25), QtdItensPacote = Fmt.Dec(Fmt.S(r, 26)),
                 UltimoFornecimento = Fmt.S(r, 27), Escopo = Fmt.S(r, 28), Aplicador = Fmt.S(r, 29), MarketSegments = Fmt.S(r, 30), Obs = Fmt.S(r, 31),
                 Crm = Fmt.S(r, 32), Status = Fmt.S(r, 33), Localizacao = Fmt.S(r, 34), ValorReais = Fmt.Dec(Fmt.S(r, 35)),
-            })
-        .Select(SepararRevisao)
-        .OrderByDescending(r => r.Data).ThenByDescending(r => r.Proposta)
-        .ToList();
+            };
 
     /// <summary>As referências antigas gravavam "CÓDIGO-C2" na proposta: vira proposta + revisão.</summary>
     private static ReferenciaDeCusto SepararRevisao(ReferenciaDeCusto r)
@@ -220,7 +226,9 @@ public class ReferenciaDeCustoRepository
     public int ApagarDasPropostas(IReadOnlyCollection<string> propostas)
     {
         var conjunto = propostas.ToHashSet();
-        var ids = Todas().Where(r => r.PropostaId.Length > 0 && conjunto.Contains(r.PropostaId)).Select(r => r.Id).ToList();
+        // leitura leve (id e proposta), sem montar a base inteira
+        var ids = _store.ReadLatest(_entidade, "id, proposta_id", r => (Id: Fmt.S(r, 0), Proposta: Fmt.S(r, 1)))
+            .Where(r => r.Proposta.Length > 0 && conjunto.Contains(r.Proposta)).Select(r => r.Id).ToList();
         if (ids.Count > 0)
             _store.WriteBatch(_entidade, ids.Select(id => (IReadOnlyList<KeyValuePair<string, object?>>)new KeyValuePair<string, object?>[] { new("id", id) }).ToList(), deleted: true);
         return ids.Count;

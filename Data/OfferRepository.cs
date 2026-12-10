@@ -87,6 +87,10 @@ public class OfferRepository
             OrigemDosItens = Fmt.S(r, 97), TipoDeItem = Fmt.S(r, 98),
         };
 
+    /// <summary>Só o id, o número e a revisão de cada proposta (para conferir número repetido, sem montar todas).</summary>
+    public List<(string Id, string OfferCode, string Revisao)> NumerosERevisoes() =>
+        _s.ReadLatest("commercialOffers", "id, offer_code, revisao", r => (Fmt.S(r, 0), Fmt.S(r, 1), Fmt.S(r, 2)));
+
     public List<CommercialOffer> All() => _s.ReadLatest("commercialOffers", ColunasDaOferta, LerOferta, orderBy: "created_at DESC");
 
     public CommercialOffer? Get(string id) => All().FirstOrDefault(o => o.Id == id);

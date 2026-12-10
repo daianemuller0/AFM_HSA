@@ -37,7 +37,7 @@ public sealed class ListasCompartilhadasRepository
         .OrderByDescending(v => v.Data).ToList();
 
     /// <summary>Grava os valores (os vazios e os iguais aos que já estão gravados ficam de fora).</summary>
-    public void Gravar(IEnumerable<(string Lista, string Chave, string Valor, string Extra)> valores, IReadOnlyCollection<ValorDeLista> existentes, string usuario)
+    public int Gravar(IEnumerable<(string Lista, string Chave, string Valor, string Extra)> valores, IReadOnlyCollection<ValorDeLista> existentes, string usuario)
     {
         var jaTem = existentes.ToDictionary(v => Id(v.Lista, v.Chave, v.Valor), v => v.Extra);
         var hoje = DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
@@ -59,6 +59,7 @@ public sealed class ListasCompartilhadasRepository
             });
         }
         if (linhas.Count > 0) _store.WriteBatch(Entidade, linhas);
+        return linhas.Count;
     }
 
     private static string Id(string lista, string chave, string valor) =>

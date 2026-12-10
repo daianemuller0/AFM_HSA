@@ -67,6 +67,8 @@ public partial class NovaOferta : IDisposable
     /// <summary>"Salvar e continuar": sem cliente ainda não há o que gravar, e a etapa segue mesmo assim.</summary>
     private void SalvarEContinuar()
     {
+        // nada mudou desde a última gravação: só troca de etapa (sem ir à rede)
+        if (_o.Id.Length > 0 && !TemAlteracao) { IrParaEtapa(_etapa + 1); return; }
         if (string.IsNullOrWhiteSpace(_o.ClientName) || Salvar(explicito: false)) IrParaEtapa(_etapa + 1);
     }
 
@@ -227,8 +229,8 @@ public partial class NovaOferta : IDisposable
         _o.OfferCode = (_o.OfferCode ?? "").Trim();
         _o.Revisao = string.IsNullOrWhiteSpace(_o.Revisao) ? "0" : _o.Revisao.Trim();
         if (_o.OfferCode.Length == 0) { _erro = "Informe o número da proposta."; return false; }
-        _anteriores = OffersRepo.All();
-        if (_anteriores.Any(a => a.Id != _o.Id
+        // número repetido: confere só número e revisão (sem montar todas as propostas)
+        if (OffersRepo.NumerosERevisoes().Any(a => a.Id != _o.Id
                               && string.Equals(a.OfferCode, _o.OfferCode, StringComparison.OrdinalIgnoreCase)
                               && string.Equals(a.Revisao, _o.Revisao, StringComparison.OrdinalIgnoreCase)))
         {
@@ -300,7 +302,8 @@ public partial class NovaOferta : IDisposable
         GravarListas();
 
         _baseSalva = Foto();
-        _anteriores = OffersRepo.All();
+        // a lista das anteriores ganha esta (a da etapa 1 relê tudo ao voltar lá)
+        _anteriores = _anteriores.Where(a => a.Id != _o.Id).Append(_o).ToList();
         _revisaoDe = null;   // a revisão nova já é um registro dela
         if (explicito) _msg = $"Salvo às {now:HH:mm}.";
         // o tempo trabalhado até aqui também conta (proposta que ainda não gerou documento, ou gerou em outra tela)

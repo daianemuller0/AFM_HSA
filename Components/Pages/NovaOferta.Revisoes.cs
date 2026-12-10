@@ -59,8 +59,7 @@ public partial class NovaOferta
         if (gravada is null || Igual(PropostaWord.Ou(nova, "0"), revGravada)) { _o.Revisao = nova; return; }
 
         // o número já é de outra revisão gravada: não deixa duplicar
-        _anteriores = OffersRepo.All();
-        if (_anteriores.Any(a => a.Id != _o.Id && Igual(a.OfferCode, _o.OfferCode) && Igual(PropostaWord.Ou(a.Revisao, "0"), PropostaWord.Ou(nova, "0"))))
+        if (OffersRepo.NumerosERevisoes().Any(a => a.Id != _o.Id && Igual(a.OfferCode, _o.OfferCode) && Igual(PropostaWord.Ou(a.Revisao, "0"), PropostaWord.Ou(nova, "0"))))
         {
             _erro = $"A revisão {nova} da {_o.OfferCode} já existe: abra ela em Propostas, ou use outro número (a próxima livre é a {ProximaRevisao(_o.OfferCode)}).";
             _o.Revisao = revGravada;

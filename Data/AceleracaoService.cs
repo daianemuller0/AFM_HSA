@@ -46,6 +46,7 @@ public sealed class AceleracaoService : BackgroundService
         Tentar(() => s.GetRequiredService<AppUserRepository>().All());
         Tentar(() => s.GetRequiredService<PerfisDeAcessoRepository>().Carregar());
         Tentar(() => s.GetRequiredService<OfferRepository>().All());
+        Tentar(() => s.GetRequiredService<OfferRepository>().NumerosERevisoes());
         Tentar(() => s.GetRequiredService<ClientUnitRepository>().All());
         Tentar(() => s.GetRequiredService<CompanyRepository>().All());
         Tentar(() => s.GetRequiredService<EquipmentRepository>().All());
@@ -53,6 +54,8 @@ public sealed class AceleracaoService : BackgroundService
         Tentar(() => s.GetRequiredService<SalesRecordRepository>().All());
         Tentar(() => s.GetRequiredService<ReferenciaDeCustoRepository>().Todas());
         Tentar(() => s.GetRequiredService<ReferenciaVentiladorRepository>().Todas());
+        Tentar(() => s.GetRequiredService<ReferenciaDeCustoRepository>().ApagarDasPropostas(Array.Empty<string>()));
+        Tentar(() => s.GetRequiredService<ReferenciaVentiladorRepository>().ApagarDasPropostas(Array.Empty<string>()));
         Tentar(() => s.GetRequiredService<FollowUpRepository>().Todos());
         Tentar(() => s.GetRequiredService<TempoRepository>().Todos());
     }

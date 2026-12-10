@@ -63,6 +63,23 @@ public sealed class ParquetStore
         cmd.Parameters.Add(p);
     }
 
+    private static long _ultimoInstante;
+
+    /// <summary>
+    /// Reserva <paramref name="quantos"/> instantes (_ts) seguidos, sempre maiores que
+    /// os já usados por este programa: duas gravações no mesmo tique do relógio
+    /// não empatam (no empate, nenhuma leitura saberia qual vale).
+    /// </summary>
+    private static long ProximosInstantes(int quantos)
+    {
+        while (true)
+        {
+            var ultimo = Interlocked.Read(ref _ultimoInstante);
+            var inicio = Math.Max(DateTime.UtcNow.Ticks, ultimo + 1);
+            if (Interlocked.CompareExchange(ref _ultimoInstante, inicio + Math.Max(quantos, 1) - 1, ultimo) == ultimo) return inicio;
+        }
+    }
+
     // Caminho no formato que o DuckDB entende (barras normais, mesmo no Windows).
     private static string Duck(string path) => path.Replace('\\', '/');
 
@@ -89,7 +106,7 @@ public sealed class ParquetStore
         {
             cmd.CommandText = $"INSERT INTO t VALUES ({placeholders});";
             foreach (var kv in row) AddParam(cmd, kv.Value);
-            AddParam(cmd, DateTime.UtcNow.Ticks);
+            AddParam(cmd, ProximosInstantes(1));
             AddParam(cmd, deleted);
             cmd.ExecuteNonQuery();
         }
@@ -137,7 +154,8 @@ public sealed class ParquetStore
         }
 
         var placeholders = string.Join(", ", cols.Select(_ => "?")) + ", ?, ?";
-        var ts = DateTime.UtcNow.Ticks;
+        // cada linha do lote com um instante próprio, na ordem: o mesmo id duas vezes no lote, vale a última
+        var ts = ProximosInstantes(rows.Count);
         foreach (var row in rows)
         {
             var map = new Dictionary<string, object?>(StringComparer.Ordinal);
@@ -146,7 +164,7 @@ public sealed class ParquetStore
             using var cmd = conn.CreateCommand();
             cmd.CommandText = $"INSERT INTO t VALUES ({placeholders});";
             foreach (var c in cols) AddParam(cmd, map.TryGetValue(c, out var v) ? v : null);
-            AddParam(cmd, ts);
+            AddParam(cmd, ts++);
             AddParam(cmd, deleted);
             cmd.ExecuteNonQuery();
         }
@@ -165,38 +183,50 @@ public sealed class ParquetStore
     /// Lê a entidade já consolidada: versão mais recente por id, sem os apagados.
     /// Retorna vazio se ainda não houver nenhum arquivo (primeira execução).
     /// </summary>
-    public List<T> ReadLatest<T>(string entity, string selectCols, Func<IDataReader, T> map, string orderBy = "")
+    public List<T> ReadLatest<T>(string entity, string selectCols, Func<IDataReader, T> map, string orderBy = "",
+        Func<IDataRecord, bool>? onde = null)
     {
-        // O resultado fica guardado enquanto a pasta não muda: a mesma leitura
-        // de novo (outra tela, o mesmo dado) só confere a lista de arquivos, em
-        // vez de abrir todos eles. Qualquer gravação, de qualquer pessoa, cria um
-        // arquivo novo e a próxima leitura vai aos arquivos. Os objetos são
-        // montados de novo a cada leitura (quem altera um não altera o guardado).
+        // A lista fica na memória. Quando a pasta muda (uma gravação, de
+        // qualquer pessoa), só os arquivos NOVOS são lidos e juntados ao que já
+        // estava — e não a pasta inteira de novo pela rede. Se algum arquivo lido
+        // sumiu (a pasta foi juntada, limpa ou restaurada), lê tudo de novo.
+        // Os objetos são montados de novo a cada leitura (quem altera um não altera o guardado).
         var assinatura = Assinatura(entity);
         if (assinatura.EndsWith("|0|", StringComparison.Ordinal)) return new List<T>();
         var chave = $"{Folder}|{entity}|{selectCols}|{orderBy}";
-        if (!_lidos.TryGetValue(chave, out var guardado) || guardado.Assinatura != assinatura)
+        var leitura = _leituras.GetOrAdd(chave, _ => new Leitura());
+        DataTable tabela;
+        lock (leitura)
         {
-            guardado = (assinatura, ConsultarComNovaTentativa(entity, selectCols, orderBy));
-            _lidos[chave] = guardado;
+            if (leitura.Resultado is null || leitura.Assinatura != assinatura)
+                AtualizarComNovaTentativa(leitura, entity, selectCols, orderBy, assinatura);
+            tabela = leitura.Resultado!;
         }
-        var list = new List<T>(guardado.Tabela.Rows.Count);
-        using var r = guardado.Tabela.CreateDataReader();
-        while (r.Read()) list.Add(map(r));
+        // "onde": só as linhas que interessam viram objetos (ex.: as referências de uma proposta)
+        var list = new List<T>(onde is null ? tabela.Rows.Count : 16);
+        using var r = tabela.CreateDataReader();
+        while (r.Read()) if (onde is null || onde(r)) list.Add(map(r));
         return list;
     }
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Assinatura, DataTable Tabela)> _lidos = new();
+    /// <summary>O que já foi lido de uma entidade: os arquivos, a última versão de cada id (com os apagados) e a lista pronta.</summary>
+    private sealed class Leitura
+    {
+        public string Assinatura = "";
+        public HashSet<string> Arquivos = new(StringComparer.OrdinalIgnoreCase);
+        public DataTable? Base;
+        public Dictionary<string, DataRow> PorId = new(StringComparer.Ordinal);
+        public DataTable? Resultado;
+    }
 
-    /// <summary>
-    /// Se um arquivo sumir no meio da leitura (outro computador acabou de
-    /// juntar os arquivos da pasta), lê de novo.
-    /// </summary>
-    private DataTable ConsultarComNovaTentativa(string entity, string selectCols, string orderBy)
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Leitura> _leituras = new();
+
+    /// <summary>Se um arquivo sumir no meio da leitura (outro computador acabou de juntar a pasta), lê tudo de novo.</summary>
+    private void AtualizarComNovaTentativa(Leitura leitura, string entity, string selectCols, string orderBy, string assinatura)
     {
         for (var tentativa = 1; ; tentativa++)
         {
-            try { return Consultar(entity, selectCols, orderBy); }
+            try { Atualizar(leitura, entity, selectCols, orderBy, assinatura, completa: tentativa > 1); return; }
             catch (Exception) when (tentativa < 4)
             {
                 Mudou(entity);
@@ -205,30 +235,90 @@ public sealed class ParquetStore
         }
     }
 
-    private DataTable Consultar(string entity, string selectCols, string orderBy)
+    private const string ColId = "__id", ColTs = "__ts", ColApagado = "__del";
+
+    private void Atualizar(Leitura leitura, string entity, string selectCols, string orderBy, string assinatura, bool completa)
     {
         var dir = EntityDir(entity);
-        var glob = Duck(Path.Combine(dir, "*.parquet"));
+        var arquivos = Directory.GetFiles(dir, "*.parquet");
+        var conjunto = new HashSet<string>(arquivos, StringComparer.OrdinalIgnoreCase);
+        var incremental = !completa && leitura.Base is not null && leitura.Arquivos.All(conjunto.Contains);
+        var novos = incremental ? arquivos.Where(f => !leitura.Arquivos.Contains(f)).ToList() : arquivos.ToList();
+
+        var colunas = selectCols.Split(',').Select(c => c.Trim()).Where(c => c.Length > 0).ToList();
+        // a coluna da ordem precisa estar na leitura, mesmo que a tela não a peça
+        var colOrdem = string.IsNullOrWhiteSpace(orderBy) ? null : orderBy.Trim().Split(' ', ',')[0];
+        var internas = colOrdem is not null && !colunas.Contains(colOrdem, StringComparer.OrdinalIgnoreCase)
+            ? colunas.Append(colOrdem).ToList() : colunas;
+
+        if (novos.Count > 0)
+        {
+            var lidas = LerUltimas(entity, incremental ? novos : null, internas);
+            if (!incremental)
+            {
+                lidas.Locale = System.Globalization.CultureInfo.InvariantCulture;
+                lidas.CaseSensitive = true;
+                leitura.Base = lidas;
+                leitura.PorId = new Dictionary<string, DataRow>(StringComparer.Ordinal);
+                foreach (DataRow linha in lidas.Rows) leitura.PorId[(string)linha[ColId]] = linha;
+            }
+            else
+            {
+                var b = leitura.Base!;
+                foreach (DataRow nova in lidas.Rows)
+                {
+                    var id = (string)nova[ColId];
+                    var ts = nova[ColTs] is long t ? t : 0L;
+                    if (leitura.PorId.TryGetValue(id, out var atual))
+                    {
+                        if ((atual[ColTs] is long ta ? ta : 0L) >= ts) continue;   // a guardada é mais nova
+                        foreach (DataColumn c in b.Columns) atual[c.ColumnName] = nova[c.ColumnName];
+                    }
+                    else
+                    {
+                        var linha = b.NewRow();
+                        foreach (DataColumn c in b.Columns) linha[c.ColumnName] = nova[c.ColumnName];
+                        b.Rows.Add(linha);
+                        leitura.PorId[id] = linha;
+                    }
+                }
+            }
+        }
+        else if (!incremental)
+        {
+            leitura.Base = null;
+            leitura.PorId.Clear();
+        }
+
+        leitura.Arquivos = conjunto;
+        leitura.Assinatura = assinatura;
+        if (leitura.Base is null) { leitura.Resultado = new DataTable(); foreach (var c in colunas) leitura.Resultado.Columns.Add(c, typeof(string)); return; }
+        var visao = new DataView(leitura.Base, $"{ColApagado} = false", string.IsNullOrWhiteSpace(orderBy) ? "" : orderBy, DataViewRowState.CurrentRows);
+        leitura.Resultado = visao.ToTable(false, colunas.ToArray());
+    }
+
+    /// <summary>
+    /// A última versão de cada id (inclusive as apagadas, para comparar depois)
+    /// nos arquivos pedidos — ou na pasta inteira (arquivos = null).
+    /// </summary>
+    private DataTable LerUltimas(string entity, IReadOnlyCollection<string>? arquivos, IReadOnlyList<string> colunas)
+    {
+        var dir = EntityDir(entity);
+        var fonte = arquivos is null
+            ? $"'{Duck(Path.Combine(dir, "*.parquet"))}'"
+            : "[" + string.Join(", ", arquivos.Select(f => $"'{Duck(f).Replace("'", "''")}'")) + "]";
         using var conn = Open();
-
-        // Evolução de esquema: arquivos antigos podem não ter colunas novas.
-        // union_by_name junta esquemas diferentes entre arquivos, e as colunas
-        // pedidas que não existirem em NENHUM arquivo viram NULL no SELECT.
-        var presentes = ColunasDa(entity, conn, $"'{glob}'");
-
-        var cols = string.Join(", ", selectCols.Split(',')
-            .Select(c => c.Trim())
-            .Select(c => presentes.Contains(c) ? c : $"NULL AS {c}"));
-
-        var order = string.IsNullOrWhiteSpace(orderBy) ? "" : $" ORDER BY {orderBy}";
+        // evolução de esquema: as colunas que não existem nesses arquivos vêm vazias
+        var presentes = arquivos is null ? ColunasDa(entity, conn, fonte) : Descrever(conn, fonte);
+        var cols = string.Join(", ", colunas.Select(c => presentes.Contains(c) ? $"CAST({c} AS VARCHAR) AS {c}" : $"CAST(NULL AS VARCHAR) AS {c}"));
+        var apagado = presentes.Contains("_deleted") ? "COALESCE(_deleted, false)" : "false";
         var sql = $@"
-SELECT {cols}
+SELECT {cols}, CAST(id AS VARCHAR) AS {ColId}, CAST(_ts AS BIGINT) AS {ColTs}, {apagado} AS {ColApagado}
 FROM (
     SELECT *, row_number() OVER (PARTITION BY id ORDER BY _ts DESC) AS _rn
-    FROM read_parquet('{glob}', union_by_name=true)
+    FROM read_parquet({fonte}, union_by_name=true)
 )
-WHERE _rn = 1 AND NOT _deleted{order};";
-
+WHERE _rn = 1 AND id IS NOT NULL;";
         using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
         using var r = cmd.ExecuteReader();

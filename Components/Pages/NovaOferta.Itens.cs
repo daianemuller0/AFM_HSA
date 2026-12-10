@@ -410,7 +410,8 @@ public partial class NovaOferta
         // cada proposta salva na base do seu tipo: compressores (partes e peças) ou ventiladores
         ReferenciaDeCustoRepository baseDasRefs = EhVentilador ? RefsVentiladores : RefsCusto;
         ReferenciaDeCustoRepository outraBase = EhVentilador ? RefsCusto : RefsVentiladores;
-        var porId = (EhVentilador ? RefsVentiladores.Todas() : _refsCusto).ToDictionary(r => r.Id);
+        // só as referências desta proposta (e não a base inteira, que pode ter milhares)
+        var porId = baseDasRefs.DaProposta(_o.Id).GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.First());
         var data = DateTime.TryParseExact(_o.OfferDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
             ? d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
@@ -484,7 +485,12 @@ public partial class NovaOferta
         baseDasRefs.ApagarVarias(apagar);
         // a proposta mudou de tipo (compressor ↔ ventilador): o que ela gravou na outra base sai de lá
         if (_o.Id.Length > 0) outraBase.ApagarDasPropostas(new[] { _o.Id });
-        LerReferenciasDeCusto();
+        // a lista de referências da tela (compressores) é atualizada aqui mesmo, sem reler a base inteira
+        if (!EhVentilador && (gravar.Count > 0 || apagar.Count > 0))
+        {
+            var mudaram = gravar.Select(r => r.Id).Concat(apagar).ToHashSet();
+            _refsCusto = _refsCusto.Where(r => !mudaram.Contains(r.Id)).Concat(gravar).ToList();
+        }
     }
 
     private static bool Igual(ReferenciaDeCusto a, ReferenciaDeCusto b) =>

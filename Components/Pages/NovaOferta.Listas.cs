@@ -41,8 +41,8 @@ public partial class NovaOferta
         }
         try
         {
-            Listas.Gravar(novos, _listas, _usuario);
-            LerListas();
+            // relê as sugestões só se entrou algo novo
+            if (Listas.Gravar(novos, _listas, _usuario) > 0) LerListas();
         }
         catch (Exception) { /* a lista é ajuda: não impede a proposta de salvar */ }
     }
