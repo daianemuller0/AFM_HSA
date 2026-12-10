@@ -2098,3 +2098,11 @@ tr.td-editando td { background: #f0f7ff; }
 .vc-tabela .cell.vc-num { width: 82px; }
 .vc-tabela th, .vc-tabela td { padding-left: 8px; padding-right: 8px; }
 .vc-parte { min-width: 160px; }
+
+/* o cubo e o eixo (calculados pelas medidas, como na planilha) */
+.vc-girante-campos { padding: 12px 14px 4px; }
+.vc-girante-anel { padding-top: 6px; }
+.vc-girante > .nota.vc-aviso { margin: 8px 14px 0; }
+.vc-girante > .nota { padding-left: 14px; padding-right: 14px; }
+.vc-girante > .tabela-rolante { margin-top: 10px; }
+.vc-girante .vc-sub { font-weight: 400; }

@@ -47,6 +47,9 @@ public sealed class FichaVentilador
     public string MotorRotacao { get; set; } = "";
 
     public List<LinhaVentilador> Linhas { get; set; } = new();
+
+    /// <summary>O cubo e o eixo, calculados pelas medidas como na planilha (<see cref="CalculoEixoCubo"/>).</summary>
+    public EixoCubo EixoCubo { get; set; } = new();
 }
 
 /// <summary>Uma linha de custo da ficha (uma linha da planilha).</summary>
@@ -160,7 +163,7 @@ public static class VentiladorCentrifugo
     /// <summary>As linhas da aba ITEM da planilha, com os valores que ela tem hoje (a tabela de custos vem depois).</summary>
     public static List<LinhaVentilador> LinhasPadrao()
     {
-        const string sar = "CHAPA SAR 80 8 a <12,7mm", barra = "ACO LAM. RED. SAE 1020/1045 até 4,5\" a 8\"";
+        const string sar = "CHAPA SAR 80 8 a <12,7mm";
         const string carc = "MP+MO (SAE 1010/1020) - Carcaça", reg = "MP+MO (SAE 1010/1020) - Registro", aten = "MP+MO (Carbono) - Atenuador",
             cavB = "MP+MO (ASTM A-36) - Cavalete (base)", cavT = "MP+MO (ASTM A-36) - Cavalete (transporte)", col = "MP+MO (Carbono) - Colarinho";
         var r = new List<LinhaVentilador>
@@ -169,7 +172,6 @@ public static class VentiladorCentrifugo
             L("mp", "Rotor", "Chapas rotor 1", "MP", 15.53m, sar), L("mp", "Rotor", "Chapas rotor 2", "MP", 15.53m, sar), L("mp", "Rotor", "Chapas rotor 3", "MP", 15.53m, sar),
             L("mp", "Partes Estáticas", "Chapas carcaça", "MP"), L("mp", "Partes Estáticas", "Chapas suporte", "MP"), L("mp", "Partes Estáticas", "Chapas base", "MP"),
             L("mp", "Partes Estáticas", "Chapas difusor", "MP"), L("mp", "Partes Estáticas", "Chapas registro", "MP"),
-            L("mp", "Cubo", "Barra redonda 1", "MP", 9.73m, barra), L("mp", "Eixo", "Barra redonda 2", "MP", 9.73m, barra),
             // mão de obra direta (46–57)
             L("mo", "Rotor", "Horas corte das pás", "MO", 300m, "Fábrica"), L("mo", "Rotor", "Horas montagem", "MO", 300m, "Fábrica"),
             L("mo", "Rotor", "Horas balanceamento", "MO", 300m, "Fábrica"), L("mo", "Partes Estáticas", "Horas corte", "MO", 300m, "Fábrica"),
@@ -294,15 +296,18 @@ public static class VentiladorCentrifugo
 
     public static decimal TotalDaSecao(FichaVentilador f, string secao) => f.Linhas.Where(l => l.Secao == secao).Sum(l => Total(f, l));
 
-    public static decimal TotalGeral(FichaVentilador f) => f.Linhas.Sum(l => Total(f, l));
+    /// <summary>O custo da aba: as linhas + o cubo e o eixo (calculados pelas medidas).</summary>
+    public static decimal TotalGeral(FichaVentilador f) => f.Linhas.Sum(l => Total(f, l)) + CalculoEixoCubo.Total(f);
 
     /// <summary>O custo de um ventilador (o total ÷ a quantidade): o custo unitário do item na proposta.</summary>
     public static decimal PorVentiladorDe(FichaVentilador f) => Math.Round(TotalGeral(f) / Math.Max(f.Quantidade, 1), 2);
 
     /// <summary>O resumo da planilha (linhas 219–241): categoria × tipo de custo.</summary>
     public static List<(string Categoria, string Tipo, decimal Total)> Resumo(FichaVentilador f) =>
-        f.Linhas.Select(l => (l, t: Total(f, l))).Where(x => x.t != 0m)
-            .GroupBy(x => (x.l.Categoria, x.l.Tipo))
+        f.Linhas.Select(l => (l.Categoria, l.Tipo, t: Total(f, l)))
+            .Concat(f.EixoCubo.TemAlgo ? CalculoEixoCubo.Calcular(f).Linhas.Select(l => (l.Categoria, l.Tipo, t: l.Total)) : Enumerable.Empty<(string Categoria, string Tipo, decimal t)>())
+            .Where(x => x.t != 0m)
+            .GroupBy(x => (x.Categoria, x.Tipo))
             .Select(g => (g.Key.Categoria, g.Key.Tipo, g.Sum(x => x.t)))
             .OrderBy(x => Array.IndexOf(Categorias, x.Categoria) is var i && i < 0 ? 99 : i).ThenBy(x => Array.IndexOf(TiposDeCusto, x.Tipo))
             .ToList();
@@ -319,6 +324,14 @@ public static class VentiladorCentrifugo
             var f = JsonSerializer.Deserialize<FichaVentilador>(it.FichaVentilador, Json);
             // a aba pedia "Serial Number" e a equipe preenchia a TAG: as antigas passam para a TAG
             if (f is not null && f.Tag.Trim().Length == 0 && f.SerialNumber.Trim().Length > 0) { f.Tag = f.SerialNumber; f.SerialNumber = ""; }
+            if (f is not null)
+            {
+                f.EixoCubo ??= new();
+                // o cubo e o eixo passaram a ser calculados pelas medidas: as linhas antigas de peso digitado
+                // ("Barra redonda 1/2") saem quando não estão em uso; em uso, ficam (o valor da proposta não muda)
+                f.Linhas.RemoveAll(l => !l.Extra && l.Secao == "mp" && l.Categoria is "Cubo" or "Eixo"
+                    && l.Descricao.StartsWith("Barra redonda") && (l.Usar == "0" || l.Medida == 0m));
+            }
             return f;
         }
         catch (JsonException) { return null; }

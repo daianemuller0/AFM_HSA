@@ -1,0 +1,220 @@
+@using System.Globalization
+@inject TabelaDeCustos Tabela
+@* O cubo e o eixo da aba do ventilador, como na planilha de custo (linhas 74–89 e o bloco EIXO):
+   o escopo e as medidas; os pesos e as horas saem das fórmulas e tabelas da planilha. *@
+
+@{
+    var e = Ficha.EixoCubo;
+    var (linhas, det) = CalculoEixoCubo.Calcular(Ficha);
+    var total = linhas.Sum(l => l.Total);
+    var emUso = linhas.Count(l => l.Qtd != 0m && l.Total != 0m);
+    bool flangeado = e.EscopoEixo == EixoCubo.EixoFlangeado, tubular = e.EscopoEixo == EixoCubo.EixoTubular;
+    bool eixoIn = e.EscopoEixo != EixoCubo.Excluso, cuboFlangeado = e.EscopoCubo == EixoCubo.CuboFlangeado;
+    bool precisaAnel = cuboFlangeado && !flangeado || flangeado || tubular;
+}
+<div class="panel vc-secao vc-girante @(total != 0m ? "com-valor" : "")" id="vc-sec-eixo">
+    <button class="vc-secao-cab" @onclick="Alternar" aria-expanded="@Aberta">
+        <span class="vc-seta">@(Aberta ? "▾" : "▸")</span>
+        <strong>Cubo e eixo</strong>
+        <span class="vc-secao-info">calculado pelas medidas, como na planilha · eixo: @e.EscopoEixo.ToLowerInvariant() · cubo: @e.EscopoCubo.ToLowerInvariant()</span>
+        <span style="flex:1"></span>
+        <span class="vc-secao-total">R$ @VentiladorCentrifugo.Dinheiro(total)</span>
+    </button>
+    @if (Aberta)
+    {
+        <div class="vc-ident-campos vc-girante-campos">
+            <label class="vc-dois">Eixo
+                <select class="cell" value="@e.EscopoEixo" @onchange="ev => Mudar(() => e.EscopoEixo = Txt(ev))">
+                    @foreach (var o in EixoCubo.OpcoesEixo) { <option value="@o">@o</option> }
+                </select>
+            </label>
+            <label class="vc-dois">Cubo
+                <select class="cell" value="@e.EscopoCubo" @onchange="ev => Mudar(() => e.EscopoCubo = Txt(ev))">
+                    @foreach (var o in EixoCubo.OpcoesCubo) { <option value="@o">@o</option> }
+                </select>
+            </label>
+            <label>Ø do eixo [mm]
+                <input class="cell num" type="number" min="0" step="any" value="@Vazio(e.DiametroEixo)" @onchange="ev => Mudar(() => e.DiametroEixo = Num(ev) ?? 0m)" />
+            </label>
+            <label>Comprimento do eixo [mm]
+                <input class="cell num" type="number" min="0" step="any" value="@Vazio(e.ComprimentoEixo)" @onchange="ev => Mudar(() => e.ComprimentoEixo = Num(ev) ?? 0m)" />
+            </label>
+            @if (cuboFlangeado && !flangeado)
+            {
+                <label>Esp. flange do cubo [mm]
+                    <input class="cell num" type="number" min="0" step="any" value="@Vazio(e.EspFlangeCubo)" @onchange="ev => Mudar(() => e.EspFlangeCubo = Num(ev) ?? 0m)" />
+                </label>
+            }
+            @if (flangeado || tubular)
+            {
+                <label>Esp. flange do eixo [mm]
+                    <input class="cell num" type="number" min="0" step="any" value="@Vazio(e.EspFlangeEixo)" @onchange="ev => Mudar(() => e.EspFlangeEixo = Num(ev) ?? 0m)" />
+                </label>
+            }
+            @if (tubular)
+            {
+                <label>Ponteira forjada no perfil?
+                    <select class="cell" value="@e.PonteiraForjada" @onchange="ev => Mudar(() => e.PonteiraForjada = Txt(ev))">
+                        <option value="Não">Não (usinada da barra)</option>
+                        <option value="Sim">Sim (cotada)</option>
+                    </select>
+                </label>
+                @if (e.PonteiraForjada == "Sim")
+                {
+                    <label>Cotação por ponteira [R$]
+                        <input class="cell num" type="number" min="0" step="any" value="@Vazio(e.CotacaoPonteira)" @onchange="ev => Mudar(() => e.CotacaoPonteira = Num(ev) ?? 0m)" />
+                    </label>
+                }
+            }
+        </div>
+        @if (precisaAnel)
+        {
+            <div class="vc-ident-campos vc-girante-campos vc-girante-anel">
+                <label class="vc-dois">Modelo do rotor (tabela da planilha)
+                    <input class="cell" list="dl-vc-modelos-rotor" placeholder="ex.: L1, MP6, R1-25" value="@e.ModeloRotor" @onchange="ev => Mudar(() => e.ModeloRotor = Txt(ev))" />
+                    <small>@(CalculoEixoCubo.ModeloDa(Ficha) is { } m ? $"{m.Modelo} · {m.Familia}" : e.ModeloRotor.Length > 0 ? "não está na tabela: digite o Ø do anel" : "o Ø dos flanges é 0,7 × o Ø interno do anel do rotor")</small>
+                </label>
+                <label>Ø do rotor [mm]
+                    <input class="cell num" value="@Ficha.DiametroRotor" @onchange="ev => Mudar(() => Ficha.DiametroRotor = Txt(ev))" />
+                </label>
+                <label class="vc-dois">Ø interno do anel [mm] <span class="vc-sub">só se o modelo não estiver na tabela</span>
+                    <input class="cell num" type="number" min="0" step="any" placeholder="@(det.DiametroAnel is { } da && e.DiametroAnel is null ? da.ToString("0.#", PtBr) : "")"
+                           value="@(e.DiametroAnel is { } dg ? dg.ToString(CultureInfo.InvariantCulture) : "")"
+                           @onchange="ev => Mudar(() => e.DiametroAnel = Num(ev) is { } x && x > 0 ? x : null)" />
+                    <small>@(det.DiametroAnel is { } a ? $"{a.ToString("0.#", PtBr)} mm — {det.OrigemAnel}" : det.OrigemAnel)</small>
+                </label>
+            </div>
+        }
+        @foreach (var aviso in det.Avisos) { <div class="nota vc-aviso">⚠ @aviso</div> }
+
+        @if (e.TemAlgo)
+        {
+            <div class="tabela-rolante">
+            <table class="grid vc-tabela">
+                <thead><tr>
+                    <th class="right" title="Quantidade no pedido (como a coluna G da planilha)">Qtd</th>
+                    <th>Parte, peça ou serviço</th>
+                    <th class="right">Peso / horas</th>
+                    <th>Material</th>
+                    <th class="right">Valor unit. (R$)</th><th class="right">Custo / peça</th><th class="right">Custo total</th>
+                </tr></thead>
+                <tbody>
+                    @foreach (var linha in linhas.Where(l => l.Qtd != 0m))
+                    {
+                        var l = linha;
+                        var mat = Material(l.Codigo);
+                        var val = Valor(l.Codigo);
+                        <tr class="usada">
+                            <td class="right">@l.Qtd.ToString("0.##", PtBr)</td>
+                            <td class="vc-parte">
+                                <span class="vc-desc">@l.Descricao</span>
+                                <span class="vc-meta-txt">@l.Categoria · @l.Tipo · @l.Como</span>
+                            </td>
+                            <td class="right nowrap"><span class="vc-auto">@(l.Medida is { } md ? md.ToString("0.##", PtBr) : "—") @l.Unidade</span></td>
+                            <td>
+                                @if (mat is { } mm)
+                                {
+                                    var fora = mm.Get().Length > 0 && Tabela.Situacao().Ok && Tabela.Material(mm.Get()) is null;
+                                    <input class="cell vc-mat @(fora ? "vc-fora" : "")" list="@mm.Lista" value="@mm.Get()"
+                                           title="@(fora ? "Este material não está na tabela de custos: o valor fica o digitado" : mm.Get())"
+                                           @onchange="ev => MudarMaterial(mm, val, Txt(ev))" />
+                                }
+                                else { <span class="vc-meta-txt">@l.Material</span> }
+                            </td>
+                            <td class="right">
+                                @if (val is { } vv)
+                                {
+                                    <input class="cell num vc-num" type="number" min="0" step="any" value="@Vazio(vv.Get())" @onchange="ev => Mudar(() => vv.Set(Num(ev) ?? 0m))" />
+                                }
+                                else { <span class="vc-auto">@VentiladorCentrifugo.Dinheiro(l.Valor)</span> }
+                            </td>
+                            <td class="right nowrap">@VentiladorCentrifugo.Dinheiro(l.PorPeca)</td>
+                            <td class="right nowrap"><strong>@VentiladorCentrifugo.Dinheiro(l.Total)</strong></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            </div>
+        }
+        else
+        {
+            <p class="nota" style="margin:8px 0 0">Escolha o eixo e/ou o cubo (eixo comum, flangeado ou tubular; cubo soldado ou flangeado) e dê o Ø e o comprimento do eixo: o peso, as horas, a chaveta e os flanges saem como na planilha.</p>
+        }
+    }
+</div>
+
+<datalist id="dl-vc-modelos-rotor">
+    @foreach (var m in TabelasDoEixo.Modelos) { <option value="@m.Modelo">@m.Familia</option> }
+</datalist>
+<datalist id="dl-vc-redondos">@foreach (var m in Tabela.MateriaisDoTipo("REDONDO")) { <option value="@m" /> }</datalist>
+<datalist id="dl-vc-chapas">@foreach (var m in Tabela.MateriaisDoTipo("CHAPA")) { <option value="@m" /> }</datalist>
+
+@code {
+    [Parameter, EditorRequired] public FichaVentilador Ficha { get; set; } = default!;
+    [Parameter] public bool Aberta { get; set; }
+    [Parameter] public EventCallback Alternar { get; set; }
+    /// <summary>Algo mudou: a etapa recalcula o item e avisa a proposta.</summary>
+    [Parameter] public EventCallback Mudou { get; set; }
+
+    private static readonly CultureInfo PtBr = new("pt-BR");
+
+    private sealed record Campo<T>(Func<T> Get, Action<T> Set, string Lista = "");
+
+    /// <summary>O material editável da linha (as de peso); null = a linha não tem material.</summary>
+    private Campo<string>? Material(string codigo)
+    {
+        var e = Ficha.EixoCubo;
+        return codigo switch
+        {
+            "cubo" => new(() => e.MaterialCubo, v => e.MaterialCubo = v, "dl-vc-redondos"),
+            "flange-cubo" => new(() => e.MaterialFlangeCubo, v => e.MaterialFlangeCubo = v, "dl-vc-chapas"),
+            "eixo" => new(() => e.MaterialEixo, v => e.MaterialEixo = v, "dl-vc-redondos"),
+            "flange-eixo" => new(() => e.MaterialFlangeEixo, v => e.MaterialFlangeEixo = v, "dl-vc-chapas"),
+            "ponteira" => new(() => e.MaterialPonteira, v => e.MaterialPonteira = v, "dl-vc-redondos"),
+            _ => null,
+        };
+    }
+
+    /// <summary>O valor unitário editável (R$/kg, R$/h ou R$); null = calculado (a chaveta).</summary>
+    private Campo<decimal>? Valor(string codigo)
+    {
+        var e = Ficha.EixoCubo;
+        return codigo switch
+        {
+            "cubo" => new(() => e.ValorCubo, v => e.ValorCubo = v),
+            "flange-cubo" => new(() => e.ValorFlangeCubo, v => e.ValorFlangeCubo = v),
+            "eixo" => new(() => e.ValorEixo, v => e.ValorEixo = v),
+            "flange-eixo" => new(() => e.ValorFlangeEixo, v => e.ValorFlangeEixo = v),
+            "ponteira" => new(() => e.ValorPonteira, v => e.ValorPonteira = v),
+            "ponteira-forjada" => new(() => e.CotacaoPonteira, v => e.CotacaoPonteira = v),
+            "trepanagem" => new(() => e.ValorTrepanagem, v => e.ValorTrepanagem = v),
+            "transp-trepanagem" => new(() => e.ValorTransporteTrepanagem, v => e.ValorTransporteTrepanagem = v),
+            "horas-cubo" or "horas-eixo" or "horas-ponteiras" or "desconto-rotor" => new(() => e.ValorHora, v => e.ValorHora = v),
+            _ => null,
+        };
+    }
+
+    private async Task Mudar(Action mudar)
+    {
+        mudar();
+        await Mudou.InvokeAsync();
+    }
+
+    /// <summary>Trocar o material busca o R$/kg dele na tabela de custos (fora dela, o valor fica).</summary>
+    private async Task MudarMaterial(Campo<string> material, Campo<decimal>? valor, string novo)
+    {
+        material.Set(novo);
+        if (valor is not null && Tabela.Material(novo) is decimal v) valor.Set(v);
+        await Mudou.InvokeAsync();
+    }
+
+    private static string Vazio(decimal v) => v == 0m ? "" : v.ToString("0.####", CultureInfo.InvariantCulture);   // mostra 4 casas; grava o valor inteiro
+    private static string Txt(ChangeEventArgs e) => (e.Value?.ToString() ?? "").Trim();
+
+    private static decimal? Num(ChangeEventArgs e)
+    {
+        var s = (e.Value?.ToString() ?? "").Trim();
+        if (decimal.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture, out var v)) return v;
+        return decimal.TryParse(s, NumberStyles.Any, PtBr, out v) ? v : null;
+    }
+}

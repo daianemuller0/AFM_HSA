@@ -142,6 +142,11 @@
     <div class="vc-mapa">
         <span class="vc-grupo" style="margin:0">Custos</span>
         @if (emUsoTotal == 0 && !Buscando) { <span class="nota vc-dica">clique num bloco ou busque a linha (ex.: "rotor") e preencha peso, horas ou quantidade</span><span class="vc-quebra"></span> }
+        @{ var totEixo = CalculoEixoCubo.Total(f); }
+        <button class="vc-mapa-chip @(totEixo != 0m ? "com-valor" : "")" title="Escopo e medidas do eixo e do cubo: peso, horas, flanges e chaveta calculados como na planilha" @onclick="@(() => IrAoBloco("eixo"))">
+            <span>Cubo e eixo</span>
+            <small>@(totEixo != 0m ? $"R$ {VentiladorCentrifugo.Dinheiro(totEixo)}" : "—")</small>
+        </button>
         @foreach (var s in VentiladorCentrifugo.Secoes)
         {
             var sc = s;
@@ -159,6 +164,12 @@
     @if (Buscando)
     {
         <div class="nota vc-busca-info">Mostrando as linhas com "@_busca.Trim()" · <button class="btn-link" @onclick="@(() => _busca = "")">limpar a busca</button></div>
+    }
+    // o cubo e o eixo (calculados pelas medidas): aberto quando tem algo, ou pelo mapa
+    var abertoEixo = Buscando ? Combina("cubo eixo flange ponteira chaveta trepanagem rotor") : _abertas.Contains("eixo") || (f.EixoCubo.TemAlgo && !_fechadas.Contains("eixo"));
+    @if (abertoEixo || (!Buscando && f.EixoCubo.TemAlgo))
+    {
+        <EixoCuboBloco Ficha="f" Aberta="abertoEixo" Alternar="@(() => Alternar("eixo", abertoEixo))" Mudou="Avisar" />
     }
     @foreach (var s in VentiladorCentrifugo.Secoes)
     {
@@ -387,10 +398,12 @@
     private bool Buscando => _busca.Trim().Length > 0;
 
     /// <summary>A linha combina com a busca (descrição, categoria, tipo ou material); sem busca, todas.</summary>
-    private bool Combina(LinhaVentilador l)
+    private bool Combina(LinhaVentilador l) => Combina($"{l.Descricao} {l.Categoria} {l.Tipo} {l.Material}");
+
+    private bool Combina(string texto)
     {
         if (!Buscando) return true;
-        var alvo = Textos.Simples($"{l.Descricao} {l.Categoria} {l.Tipo} {l.Material}");
+        var alvo = Textos.Simples(texto);
         return Textos.Simples(_busca).Split(' ', StringSplitOptions.RemoveEmptyEntries).All(alvo.Contains);
     }
 
@@ -413,16 +426,16 @@
 
     private void AbrirTodos()
     {
-        foreach (var s in VentiladorCentrifugo.Secoes) { _fechadas.Remove(s.Codigo); _abertas.Add(s.Codigo); }
+        foreach (var c in VentiladorCentrifugo.Secoes.Select(s => s.Codigo).Append("eixo")) { _fechadas.Remove(c); _abertas.Add(c); }
     }
 
     private void FecharTodos()
     {
-        foreach (var s in VentiladorCentrifugo.Secoes) { _abertas.Remove(s.Codigo); _fechadas.Add(s.Codigo); }
+        foreach (var c in VentiladorCentrifugo.Secoes.Select(s => s.Codigo).Append("eixo")) { _abertas.Remove(c); _fechadas.Add(c); }
     }
 
     /// <summary>Zero aparece vazio (o "0" em todas as linhas deixava a tabela difícil de ler).</summary>
-    private static string Vazio(decimal v) => v == 0m ? "" : v.ToString(CultureInfo.InvariantCulture);
+    private static string Vazio(decimal v) => v == 0m ? "" : v.ToString("0.######", CultureInfo.InvariantCulture);
 
     private readonly List<(CommercialOfferItem Item, FichaVentilador Ficha)> _abas = new();
     private List<CommercialOfferItem> _outros = new();
@@ -465,6 +478,7 @@
         f.TipoOferta = TipoOfertaPadrao;
         f.Escopo = Padrao.ToList();
         foreach (var l in f.Linhas) PelaTabela(l);   // os valores da tabela de custos, como a planilha
+        if (Tabela.Situacao().Ok) CalculoEixoCubo.ValoresDaTabela(f.EixoCubo, Tabela, BuDaTabela);
         await Acrescentar(f);
     }
 
@@ -538,7 +552,7 @@
             _ => null,
         };
         if (v is not decimal x) return false;
-        l.Valor = Math.Round(x, 4);
+        l.Valor = x;   // o valor da tabela inteiro, como a planilha (sem arredondar)
         return true;
     }
 
@@ -564,6 +578,8 @@
         var com = a.Ficha.Linhas.Where(l => l.Material.Length > 0 && l.Material != "-" && l.Secao is "mp" or "cald" or "mo" or "eng" or "at").ToList();
         var achadas = com.Count(PelaTabela);
         var fora = com.Count - achadas;
+        var (achadosEixo, foraEixo) = CalculoEixoCubo.ValoresDaTabela(a.Ficha.EixoCubo, Tabela, BuDaTabela);
+        achadas += achadosEixo; fora += foraEixo;
         await Avisar();
         _avisoTabela = $"{achadas} valor(es) atualizado(s) pela tabela" + (fora > 0 ? $"; {fora} linha(s) com material ou recurso fora da tabela ficaram como estavam." : ".");
     }

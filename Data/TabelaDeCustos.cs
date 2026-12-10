@@ -59,6 +59,15 @@ public sealed class TabelaDeCustos
         return l?.Mp ?? l?.MpMo;
     }
 
+    /// <summary>A coluna MP da primeira linha com o ID e o Cond_1 (ex.: NORMALIZAÇÃO com "&lt;10" / "&gt;10"); null = não está.</summary>
+    public decimal? MaterialCom(string id, string cond1) =>
+        Carregar().Linhas.FirstOrDefault(x => Igual(x.Id, id) && Igual(Cond(x, 1), cond1))?.Mp;
+
+    /// <summary>Os materiais de um tipo (Cond_1: "REDONDO", "CHAPA"…), como as listas da planilha (Lista_Redondo, Lista_Chapa).</summary>
+    public List<string> MateriaisDoTipo(string tipo) =>
+        Carregar().Linhas.Where(x => Igual(Cond(x, 1), tipo) && (x.Mp ?? x.MpMo) is > 0).Select(x => x.Id)
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+
     /// <summary>O valor da hora (coluna MP+MO) de MO_Howden para o recurso e a BU; null = não está na tabela.</summary>
     public decimal? MaoDeObra(string? recurso, string bu = "HSA")
     {
