@@ -51,7 +51,8 @@
                 <button class="chip @(_filtro == cod ? "active" : "")" @onclick="() => _filtro = cod">@nome</button>
             }
         </span>
-        <span class="nota">@Filtradas.Count() de @_todas.Count referência(s)</span>
+        @{ _lista = Filtradas.ToList(); }
+        <span class="nota">@_lista.Count de @_todas.Count referência(s)</span>
         <button class="btn-ghost" @onclick="BaixarModelo">⬇ Modelo da planilha</button>
         <button class="btn-ghost" @onclick="Exportar">⬇ Exportar a lista</button>
         @if (_adm)
@@ -135,7 +136,7 @@
             </tr>
         </thead>
         <tbody>
-            @foreach (var r in Filtradas.Take(_limite))
+            @foreach (var r in _lista.Take(_limite))
             {
                 @if (_ventiladores)
                 {
@@ -228,7 +229,7 @@
                     </td>
                 </tr>
             }
-            @if (!Filtradas.Any())
+            @if (_lista.Count == 0)
             {
                 <tr><td colspan="@(ColunasDaTela.Length + 1)" class="empty">@(_todas.Count == 0 ? "Nenhuma referência ainda: salve uma proposta com itens ou arraste uma planilha aqui em cima." : "Nenhuma referência com esse texto.")</td></tr>
             }
@@ -237,9 +238,9 @@
 </div>
 <datalist id="dl-ultimo-fornecimento"><option value="Último fornecimento" /><option value="Original" /></datalist>
 <datalist id="dl-status-ref"><option value="Em elaboração" /><option value="Enviada" /><option value="Em negociação" /><option value="Vendida" /><option value="Perdida" /><option value="Cancelada" /></datalist>
-@if (Filtradas.Count() > _limite)
+@if (_lista.Count > _limite)
 {
-    <button class="btn-ghost" style="margin-top:10px" @onclick="() => _limite += 500">Mostrar mais (@(Filtradas.Count() - _limite) restantes)</button>
+    <button class="btn-ghost" style="margin-top:10px" @onclick="() => _limite += 500">Mostrar mais (@(_lista.Count - _limite) restantes)</button>
 }
 
 @code {
@@ -315,8 +316,7 @@
     private Coluna[] ColunasDaTela => _ventiladores ? ColunasVentiladores : Colunas;
 
     private (string Codigo, string Nome)[] Filtros => _ventiladores
-        ? new[] { ("", "Todas") }.Concat(_todas.Select(r => r.Status.Trim()).Where(x => x.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).Select(x => ("st:" + x, x))).ToArray()
+        ? Array.Empty<(string, string)>()   // ventiladores: sem botões de filtro (o Status é texto livre; a busca acha)
         : new[] { ("", "Todas"), ("vendidas", "Vendidas (com AF)"), ("nao", "Não vendidas"), ("cotacao", "Custo de cotação"), ("estimado", "Custo estimado") };
 
     private void TrocarBase(bool ventiladores)
@@ -379,6 +379,9 @@
         _adm = Acessos.EhAdm(u);
         if (_adm) _backups = Refs.Backups();
     }
+
+    /// <summary>A lista filtrada e ordenada, calculada uma vez por desenho da tela.</summary>
+    private List<ReferenciaDeCusto> _lista = new();
 
     private IEnumerable<ReferenciaDeCusto> Filtradas
     {
