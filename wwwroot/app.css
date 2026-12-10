@@ -2031,6 +2031,13 @@ tr.ib-pendente td { background: #fff7ed; }
 .vc-escopo-linha .cell { flex: 1; }
 .vc-escopo-marca { color: var(--muted); font-weight: 700; }
 .vc-escopo-acoes { display: flex; gap: 14px; }
+.arrasta-alca { cursor: grab; color: var(--muted); font-size: 16px; line-height: 1; padding: 4px 2px; user-select: none; }
+.arrasta-alca:hover { color: var(--text, inherit); }
+.arrasta-alca:active { cursor: grabbing; }
+.vc-escopo-linha { border-top: 2px solid transparent; border-bottom: 2px solid transparent; }
+.vc-escopo-linha.arrastada { opacity: .45; }
+.vc-escopo-linha.sobre-cima { border-top-color: var(--accent, #2563eb); }
+.vc-escopo-linha.sobre-baixo { border-bottom-color: var(--accent, #2563eb); }
 
 /* Dados → Tipos de item e NCM */
 .td-painel { margin-bottom: 14px; }

@@ -1,0 +1,45 @@
+@* As linhas do escopo de fornecimento: editar, tirar e mudar a ordem arrastando pela alça (⠿).
+   Usado na aba do ventilador e no escopo padrão (Dados → Tipos de item e NCM). *@
+
+@for (var i = 0; i < Linhas.Count; i++)
+{
+    var n = i;
+    <div class="vc-escopo-linha @(_arrastada == n ? "arrastada" : "") @(_sobre == n && _arrastada is int a && a != n ? (a < n ? "sobre-baixo" : "sobre-cima") : "")"
+         data-arrasta-alvo @ondragenter="() => _sobre = n" @ondrop="() => Soltar(n)">
+        <span class="arrasta-alca" draggable="true" title="Arraste para mudar a ordem"
+              @ondragstart="() => _arrastada = n" @ondragend="Fim">⠿</span>
+        <span class="vc-escopo-marca">–</span>
+        <input class="cell" value="@Linhas[n]" @onchange="e => Mudar.InvokeAsync((n, e.Value?.ToString() ?? string.Empty))" />
+        <button class="btn-link perigo" title="Tirar esta linha" @onclick="() => Tirar.InvokeAsync(n)">✕</button>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<string> Linhas { get; set; } = Array.Empty<string>();
+    /// <summary>A linha (índice) mudou de texto.</summary>
+    [Parameter] public EventCallback<(int Indice, string Texto)> Mudar { get; set; }
+    /// <summary>Tirar a linha (índice).</summary>
+    [Parameter] public EventCallback<int> Tirar { get; set; }
+    /// <summary>A linha "De" foi arrastada para a posição "Para".</summary>
+    [Parameter] public EventCallback<(int De, int Para)> Mover { get; set; }
+
+    private int? _arrastada, _sobre;
+
+    private async Task Soltar(int para)
+    {
+        var de = _arrastada;
+        _arrastada = _sobre = null;
+        if (de is int d && d != para) await Mover.InvokeAsync((d, para));
+    }
+
+    private void Fim() => _arrastada = _sobre = null;
+
+    /// <summary>Tira a linha "de" e a põe na posição "para" (a lista fica na nova ordem).</summary>
+    public static void Reordenar(List<string> lista, int de, int para)
+    {
+        if (de < 0 || de >= lista.Count || para < 0 || para >= lista.Count || de == para) return;
+        var linha = lista[de];
+        lista.RemoveAt(de);
+        lista.Insert(para, linha);
+    }
+}

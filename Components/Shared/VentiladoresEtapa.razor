@@ -288,15 +288,8 @@
         </button>
         @if (_escopoAberto)
         {
-            @for (var i = 0; i < escopo.Count; i++)
-            {
-                var n = i;
-                <div class="vc-escopo-linha">
-                    <span class="vc-escopo-marca">–</span>
-                    <input class="cell" value="@escopo[n]" @onchange="e => MudarEscopo(f, n, Txt(e))" />
-                    <button class="btn-link perigo" title="Tirar esta linha" @onclick="() => TirarEscopo(f, n)">✕</button>
-                </div>
-            }
+            <EscopoLinhas Linhas="escopo" Mudar="m => MudarEscopo(f, m.Indice, m.Texto)" Tirar="n => TirarEscopo(f, n)"
+                          Mover="m => MoverEscopo(f, m.De, m.Para)" />
             <div class="vc-escopo-acoes">
                 <button class="btn-link" @onclick="() => MaisEscopo(f)">+ linha no escopo</button>
                 <button class="btn-link" title="Volta às linhas padrão (Dados e Importação → Tipos de item e NCM)" @onclick="() => EscopoPadrao(f)">↺ voltar ao padrão</button>
@@ -362,6 +355,13 @@
     {
         f.Escopo ??= Padrao.ToList();
         if (i < f.Escopo.Count) f.Escopo.RemoveAt(i);
+        await Avisar();
+    }
+
+    private async Task MoverEscopo(FichaVentilador f, int de, int para)
+    {
+        f.Escopo ??= Padrao.ToList();
+        EscopoLinhas.Reordenar(f.Escopo, de, para);
         await Avisar();
     }
 

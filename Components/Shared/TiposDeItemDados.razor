@@ -81,15 +81,8 @@
 <div class="panel td-painel">
     <div class="dash-title" style="margin-bottom:4px">Escopo de fornecimento padrão — ventiladores</div>
     <p class="nota" style="margin:0 0 12px">As linhas que toda aba nova de ventilador traz no escopo (sai no Word). Em cada aba dá para mudar, tirar e acrescentar linhas.</p>
-    @for (var i = 0; i < _escopo.Count; i++)
-    {
-        var n = i;
-        <div class="vc-escopo-linha">
-            <span class="vc-escopo-marca">–</span>
-            <input class="cell" value="@_escopo[n]" @onchange="e => _escopo[n] = e.Value?.ToString() ?? string.Empty" />
-            <button class="btn-link perigo" title="Tirar esta linha" @onclick="() => _escopo.RemoveAt(n)">✕</button>
-        </div>
-    }
+    <EscopoLinhas Linhas="_escopo" Mudar="m => _escopo[m.Indice] = m.Texto" Tirar="n => _escopo.RemoveAt(n)"
+                  Mover="m => EscopoLinhas.Reordenar(_escopo, m.De, m.Para)" />
     <div class="td-acoes">
         <button class="btn-link" @onclick="@(() => _escopo.Add(""))">+ linha</button>
         <span style="flex:1"></span>

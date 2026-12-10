@@ -83,3 +83,27 @@ window.appCopiarHtml = async (html, texto) => {
         return ok;
     } catch (e) { return false; }
 };
+
+// Arrastar pela alça (⠿) para mudar a ordem das linhas ([data-arrasta-alvo]): o
+// navegador mostra a linha inteira sendo arrastada (o Firefox só arrasta com algum
+// dado no arraste) e libera o soltar sobre as linhas — aqui, sem mandar cada
+// "dragover" ao servidor; o Blazor recebe só o início, a linha de destino e o soltar.
+let appArrastando = false;
+document.addEventListener('dragstart', (e) => {
+    const alca = e.target && e.target.closest ? e.target.closest('.arrasta-alca') : null;
+    if (!alca || !e.dataTransfer) return;
+    appArrastando = true;
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', ''); } catch (err) { }
+    const linha = alca.parentElement;
+    if (linha && e.dataTransfer.setDragImage) e.dataTransfer.setDragImage(linha, 12, linha.offsetHeight / 2);
+});
+document.addEventListener('dragend', () => { appArrastando = false; });
+document.addEventListener('dragover', (e) => {
+    if (!appArrastando || !e.target.closest || !e.target.closest('[data-arrasta-alvo]')) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+});
+document.addEventListener('drop', (e) => {
+    if (appArrastando && e.target.closest && e.target.closest('[data-arrasta-alvo]')) e.preventDefault();
+});
