@@ -7,8 +7,12 @@ namespace AfmHsa.Data;
 /// <summary>
 /// As tabelas de custo (BD) que a planilha de ventiladores usa
 /// (tabela_rmzBD_2024: ID, Cond_0…Cond_5, MP, MO, MP+MO, PC, data_alteracao),
-/// lidas dos arquivos Excel de uma pasta da rede (Custos:PastaTabelas no
-/// appsettings). A busca é a mesma da planilha:
+/// lidas da planilha de custo padrão da empresa (Custos:Planilha no
+/// appsettings: H:\ENG_APLICACAO\HSA\02 MODELOS\Custos\TabelasBD_v_2025.xlsm)
+/// — ou de todas as planilhas de uma pasta, se o caminho for uma pasta.
+/// A planilha é SÓ LIDA: o arquivo é aberto para leitura (sem bloquear quem
+/// está com ele aberto no Excel), copiado para a memória e fechado; nada é
+/// gravado nele. A busca é a mesma da planilha:
 /// <list type="bullet">
 /// <item>material: a primeira linha com ID = material → coluna MP
 ///   (=INDEX(FILTER(tabela!H:H, tabela!A:A = material), 1));</item>
@@ -19,7 +23,8 @@ namespace AfmHsa.Data;
 /// </summary>
 public sealed class TabelaDeCustos
 {
-    public const string PastaPadrao = @"H:\ENG_APLICACAO\HSA\02 MODELOS\Custos\teste";
+    /// <summary>A planilha de custo padrão da empresa (só leitura).</summary>
+    public const string PlanilhaPadrao = @"H:\ENG_APLICACAO\HSA\02 MODELOS\Custos\TabelasBD_v_2025.xlsm";
 
     public sealed record Linha(string Id, string[] Cond, decimal? Mp, decimal? Mo, decimal? MpMo, decimal? Pc, string Arquivo);
 
@@ -29,9 +34,13 @@ public sealed class TabelaDeCustos
     private Carga? _carga;
     private readonly object _trava = new();
 
-    public TabelaDeCustos(string? pasta) => _pasta = string.IsNullOrWhiteSpace(pasta) ? PastaPadrao : pasta.Trim();
+    /// <param name="caminho">a planilha (.xlsm/.xlsx…) ou uma pasta com planilhas; vazio = a planilha padrão</param>
+    public TabelaDeCustos(string? caminho) => _pasta = string.IsNullOrWhiteSpace(caminho) ? PlanilhaPadrao : caminho.Trim();
 
+    /// <summary>De onde os custos são lidos (a planilha ou a pasta).</summary>
     public string Pasta => _pasta;
+
+    private bool EhArquivo => Path.HasExtension(_pasta) && !Directory.Exists(_pasta);
 
     /// <summary>Situação para a tela: de onde veio e quantas linhas, ou por que não carregou.</summary>
     public (bool Ok, string Texto) Situacao()
@@ -80,12 +89,19 @@ public sealed class TabelaDeCustos
         List<FileInfo> arquivos;
         try
         {
-            if (!Directory.Exists(_pasta))
+            if (EhArquivo)
+            {
+                if (!File.Exists(_pasta))
+                    return new Carga("", new(), new(), $"A planilha de custos não foi encontrada: {_pasta}");
+                arquivos = new List<FileInfo> { new(_pasta) };
+            }
+            else if (!Directory.Exists(_pasta))
                 return new Carga("", new(), new(), $"A pasta das tabelas de custo não foi encontrada: {_pasta}");
-            arquivos = new DirectoryInfo(_pasta).EnumerateFiles()
+            else arquivos = new DirectoryInfo(_pasta).EnumerateFiles()
                 .Where(f => !f.Name.StartsWith("~$") && f.Extension.ToLowerInvariant() is ".xlsx" or ".xlsm" or ".xls" or ".csv")
                 .OrderByDescending(f => f.LastWriteTimeUtc)   // o arquivo mais novo manda
                 .ToList();
+            // relê só quando a planilha muda (tamanho / data de gravação)
             assinatura = string.Join("|", arquivos.Select(f => $"{f.Name}:{f.Length}:{f.LastWriteTimeUtc.Ticks}"));
         }
         catch (Exception ex) { return new Carga("", new(), new(), $"Não deu para abrir a pasta das tabelas de custo ({_pasta}): {ex.Message}"); }
@@ -119,7 +135,8 @@ public sealed class TabelaDeCustos
     private static int Ler(string caminho, List<Linha> destino)
     {
         try { Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); } catch { }
-        // cópia em memória: o arquivo pode estar aberto no Excel de alguém
+        // SÓ LEITURA: abre para ler (FileAccess.Read), deixa o Excel de quem estiver com ela aberta
+        // seguir normalmente (FileShare.ReadWrite), copia para a memória e fecha — nada é gravado na planilha
         byte[] bytes;
         using (var fs = new FileStream(caminho, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         using (var ms = new MemoryStream()) { fs.CopyTo(ms); bytes = ms.ToArray(); }

@@ -18,7 +18,7 @@
     @{ var (tabOk, tabTexto) = Tabela.Situacao(); }
     <div class="vc-tabela-custos @(tabOk ? "ok" : "falta")">
         <span>@(tabOk ? "📊 Tabela de custos:" : "⚠ Tabela de custos:") @tabTexto</span>
-        @if (tabOk) { <span class="vc-sub">· pasta @Tabela.Pasta</span> }
+        @if (tabOk) { <span class="vc-sub" title="A planilha de custo padrão é só lida: o programa não altera nada nela">· @Tabela.Pasta (só leitura)</span> }
         else { <span class="vc-sub">· os valores ficam os padrão da planilha (dá para digitar)</span> }
         @if (tabOk && Atual is not null)
         {
