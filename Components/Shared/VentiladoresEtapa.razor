@@ -6,25 +6,18 @@
    dividido pela quantidade, vira o custo unitário do item no pricing. *@
 
 <div class="panel vc" id="f-itens">
+    @* cabeçalho: as abas (um item cada) e a nova aba, numa faixa só *@
     <div class="vc-topo">
         <div class="dash-title" style="margin:0">Ventiladores centrífugos <span class="vc-sub">uma aba por item da proposta</span></div>
         <span style="flex:1"></span>
-        <button class="btn-primary" @onclick="NovaAba">+ Nova aba</button>
-        @if (Atual is not null)
-        {
-            <button class="btn-ghost" title="Uma aba nova igual a esta (seleção e custos)" @onclick="Duplicar">⧉ Duplicar esta aba</button>
-        }
-    </div>
-
-    @{ var (tabOk, tabTexto) = Tabela.Situacao(); }
-    <div class="vc-tabela-custos @(tabOk ? "ok" : "falta")">
-        <span>@(tabOk ? "📊 Tabela de custos:" : "⚠ Tabela de custos:") @tabTexto</span>
-        @if (tabOk) { <span class="vc-sub" title="A planilha de custo padrão é só lida: o programa não altera nada nela">· @Tabela.Pasta (só leitura)</span> }
-        else { <span class="vc-sub">· os valores ficam os padrão da planilha (dá para digitar)</span> }
-        @if (tabOk && Atual is not null)
-        {
-            <button class="btn-link" title="Busca de novo na tabela o valor de cada linha com material ou recurso (os digitados à mão nas outras linhas ficam)" @onclick="AtualizarPelaTabela">↻ atualizar os valores desta aba pela tabela</button>
-        }
+        @{ var (tabOk, tabTexto) = Tabela.Situacao(); }
+        <span class="vc-tabela-custos @(tabOk ? "ok" : "falta")" title="@(tabOk ? $"{Tabela.Pasta} (só leitura: o programa não altera nada nela)" : "Sem a tabela, os valores ficam os padrão da planilha (dá para digitar)")">
+            @(tabOk ? "📊 " + tabTexto : "⚠ Tabela de custos não encontrada")
+            @if (tabOk && Atual is not null)
+            {
+                <button class="btn-link" title="Busca de novo na tabela o valor de cada linha com material ou recurso (os digitados à mão nas outras linhas ficam)" @onclick="AtualizarPelaTabela">↻ atualizar valores</button>
+            }
+        </span>
     </div>
     @if (_avisoTabela.Length > 0) { <div class="nota" style="margin-top:6px">@_avisoTabela</div> }
     @if (_outros.Count > 0)
@@ -41,7 +34,7 @@
     {
         <div class="empty-state" style="padding:26px 10px">
             <div class="empty-title">Nenhum ventilador ainda</div>
-            <p class="empty-text">Cada aba é um item da proposta: a seleção do equipamento e a tabela de custos (como as abas "ITEM" da planilha).</p>
+            <p class="empty-text">Cada aba é um item da proposta: a identificação do equipamento e a tabela de custos (como as abas "ITEM" da planilha).</p>
             <button class="btn-primary" style="margin-top:10px" @onclick="NovaAba">+ Criar a primeira aba</button>
         </div>
     }
@@ -51,13 +44,14 @@
             @for (var i = 0; i < _abas.Count; i++)
             {
                 var n = i;
-                var (it, f) = _abas[i];
-                <button role="tab" class="vc-aba @(n == _atual ? "on" : "")" aria-selected="@(n == _atual)" @onclick="() => _atual = n">
+                var (it, fa) = _abas[i];
+                <button role="tab" class="vc-aba @(n == _atual ? "on" : "")" aria-selected="@(n == _atual)" @onclick="() => TrocarAba(n)">
                     <span class="vc-aba-num">Item @(n + 1)</span>
-                    <span class="vc-aba-nome">@(f.Equipamento.Trim().Length > 0 ? f.Equipamento : "sem modelo") · @f.Quantidade×</span>
-                    <span class="vc-aba-valor">R$ @VentiladorCentrifugo.Dinheiro(VentiladorCentrifugo.TotalGeral(f))</span>
+                    <span class="vc-aba-nome">@(fa.Equipamento.Trim().Length > 0 ? fa.Equipamento : "sem modelo") · @fa.Quantidade×</span>
+                    <span class="vc-aba-valor">R$ @VentiladorCentrifugo.Dinheiro(VentiladorCentrifugo.TotalGeral(fa))</span>
                 </button>
             }
+            <button class="vc-aba vc-aba-nova" title="Uma aba nova (um item a mais na proposta)" @onclick="NovaAba">+ Nova aba</button>
         </div>
     }
 </div>
@@ -66,13 +60,23 @@
 {
     var f = a.Ficha;
     var total = VentiladorCentrifugo.TotalGeral(f);
-    <div class="vc-kpis">
-        <div class="vc-kpi"><span>Custo total do item</span><strong>R$ @VentiladorCentrifugo.Dinheiro(total)</strong></div>
-        <div class="vc-kpi"><span>Por ventilador (@f.Quantidade×)</span><strong>R$ @VentiladorCentrifugo.Dinheiro(VentiladorCentrifugo.PorVentiladorDe(f))</strong><small>entra no pricing como custo unitário</small></div>
-        <div class="vc-kpi"><span>Linhas em uso</span><strong>@f.Linhas.Count(l => l.Usar != "0")</strong><small>de @f.Linhas.Count</small></div>
+    var emUsoTotal = f.Linhas.Count(l => l.Usar != "0");
+    @* a barra da aba: fica à vista ao rolar (o efeito do que se digita lá embaixo aparece aqui) *@
+    <div class="vc-barra">
+        <div class="vc-barra-item">
+            <strong>Item @(_atual + 1)</strong>
+            <span>@(f.Equipamento.Trim().Length > 0 ? f.Equipamento : "sem modelo") · @f.Quantidade×</span>
+        </div>
+        <div class="vc-barra-num" title="@($"{emUsoTotal} de {f.Linhas.Count} linhas em uso")"><span>Custo do item</span><strong>R$ @VentiladorCentrifugo.Dinheiro(total)</strong></div>
+        @if (f.Quantidade > 1)
+        {
+            <div class="vc-barra-num" title="Entra no pricing como custo unitário"><span>Por ventilador</span><strong>R$ @VentiladorCentrifugo.Dinheiro(VentiladorCentrifugo.PorVentiladorDe(f))</strong></div>
+        }
         <span style="flex:1"></span>
-        <label class="chk-inline"><input type="checkbox" checked="@_soEmUso" @onchange="e => _soEmUso = e.Value is true" /> mostrar só as linhas em uso</label>
-        <button class="btn-link perigo" @onclick="() => _confirmarRemover = true">✕ remover esta aba</button>
+        <input class="cell vc-busca" type="search" placeholder="Buscar linha (ex.: rotor, pintura)" value="@_busca" @oninput="e => _busca = e.Value?.ToString() ?? string.Empty" />
+        <label class="chk-inline"><input type="checkbox" checked="@_soEmUso" @onchange="e => _soEmUso = e.Value is true" /> só em uso</label>
+        <button class="btn-ghost vc-btn-p" title="Uma aba nova igual a esta (identificação e custos)" @onclick="Duplicar">⧉ Duplicar</button>
+        <button class="btn-link perigo" title="Remover esta aba da proposta" @onclick="() => _confirmarRemover = true">✕</button>
     </div>
     @if (_confirmarRemover)
     {
@@ -83,82 +87,88 @@
         </div>
     }
 
-    <div class="panel vc-selecao">
-        <div class="vc-cols">
-            <div>
-                <div class="vc-grupo">Seleção do equipamento</div>
-                <div class="vc-campos">
-                    <label class="vc-largo">Tipo da oferta
-                        <select class="cell" value="@f.TipoOferta" @onchange="e => Campo(() => f.TipoOferta = Txt(e))">
-                            @foreach (var t in VentiladorCentrifugo.TiposDeOferta) { <option value="@t.Nome">@t.Nome</option> }
-                        </select>
-                        <small>NCM @NcmDoTipo(f.TipoOferta) · "@VentiladorCentrifugo.TipoDe(f.TipoOferta).Descricao …"</small>
-                    </label>
-                    <label class="vc-largo">Equipamento (modelo)
-                        <input class="cell" placeholder="ex.: SIROCCO 1250 BC" value="@f.Equipamento" @onchange="e => Campo(() => f.Equipamento = Txt(e))" />
-                    </label>
-                    @Texto("Part Number", "", f.PartNumber, v => f.PartNumber = v)
-                    @Texto("TAG", "", f.Tag, v => f.Tag = v)
-                    @Texto("Último fornecimento / Original", "UltimoFornecimento", f.UltimoFornecimento, v => f.UltimoFornecimento = v)
-                    <label>Quantidade
-                        <input class="cell num" type="number" min="1" step="1" value="@f.Quantidade" @onchange="e => Campo(() => f.Quantidade = Math.Max(1, (int)(Num(e) ?? 1)))" />
-                    </label>
-                    @Texto("Família do equip.", "Familia", f.Familia, v => f.Familia = v)
-                    @Texto("Arranjo", "Arranjo", f.Arranjo, v => f.Arranjo = v)
-                    @Texto("Aplicação", "Aplicacao", f.Aplicacao, v => f.Aplicacao = v)
-                    @Texto("Tipo de fluido", "TipoFluido", f.TipoFluido, v => f.TipoFluido = v)
-                    @Texto("Entrada", "Entrada", f.Entrada, v => f.Entrada = v)
-                    @Texto("Caixa de entrada", "CaixaEntrada", f.CaixaEntrada, v => f.CaixaEntrada = v)
-                    @Texto("Tipo das pás", "TipoPas", f.TipoPas, v => f.TipoPas = v)
-                    @Texto("Acionamento", "Acionamento", f.Acionamento, v => f.Acionamento = v)
-                </div>
-            </div>
-            <div>
-                <div class="vc-grupo">Condições de projeto</div>
-                <div class="vc-campos dois">
-                    @Texto("Referência usada", "", f.ReferenciaUsada, v => f.ReferenciaUsada = v)
-                    @Texto("Ø do rotor [mm]", "", f.DiametroRotor, v => f.DiametroRotor = v)
-                    @Texto("Temp. projeto [ºC]", "", f.TempProjeto, v => f.TempProjeto = v)
-                    @Texto("Pressão projeto [mmca]", "", f.PressaoProjeto, v => f.PressaoProjeto = v)
-                </div>
-                <div class="vc-grupo" style="margin-top:12px">Motor elétrico</div>
-                <div class="vc-campos dois">
-                    @Texto("Potência [kW]", "", f.MotorPotencia, v => f.MotorPotencia = v)
-                    @Texto("Rotação [rpm]", "", f.MotorRotacao, v => f.MotorRotacao = v)
-                </div>
-            </div>
+    @* identificação: o que vai para o Word e o preço; o resto é opcional e fica recolhido *@
+    <div class="panel vc-ident">
+        <div class="vc-grupo">Identificação do item</div>
+        <div class="vc-ident-campos">
+            <label class="vc-dois">Tipo da oferta
+                <select class="cell" value="@f.TipoOferta" @onchange="e => Campo(() => f.TipoOferta = Txt(e))">
+                    @foreach (var t in VentiladorCentrifugo.TiposDeOferta) { <option value="@t.Nome">@t.Nome</option> }
+                </select>
+                <small>NCM @NcmDoTipo(f.TipoOferta)</small>
+            </label>
+            <label class="vc-dois">Equipamento (modelo)
+                <input class="cell" placeholder="ex.: SIROCCO 1250 BC" value="@f.Equipamento" @onchange="e => Campo(() => f.Equipamento = Txt(e))" />
+                <small>no Word: "@VentiladorCentrifugo.TipoDe(f.TipoOferta).Descricao @(f.Equipamento.Trim().Length > 0 ? f.Equipamento : "…")"</small>
+            </label>
+            <label>Quantidade
+                <input class="cell num" type="number" min="1" step="1" value="@f.Quantidade" @onchange="e => Campo(() => f.Quantidade = Math.Max(1, (int)(Num(e) ?? 1)))" />
+            </label>
+            @Texto("TAG", "", f.Tag, v => f.Tag = v)
+            <div class="vc-dois">@Texto("Part Number", "", f.PartNumber, v => f.PartNumber = v)</div>
+            <div class="vc-dois">@Texto("Fornecimento (original / último)", "UltimoFornecimento", f.UltimoFornecimento, v => f.UltimoFornecimento = v)</div>
+            <div class="vc-dois">@Texto("Aplicação", "Aplicacao", f.Aplicacao, v => f.Aplicacao = v)</div>
         </div>
-    </div>
-
-    @* o escopo de fornecimento desta aba (sai no Word); começa com o padrão de Dados *@
-    <div class="panel vc-escopo">
-        <div class="vc-grupo">Escopo de fornecimento <span class="vc-sub">deste item · sai no Word, uma linha por marcador</span></div>
-        @{ var escopo = EscopoDe(f); }
-        @for (var i = 0; i < escopo.Count; i++)
+        @{ var tecnicos = new[] { f.Familia, f.Arranjo, f.TipoFluido, f.Entrada, f.CaixaEntrada, f.TipoPas, f.Acionamento, f.ReferenciaUsada, f.DiametroRotor, f.TempProjeto, f.PressaoProjeto, f.MotorPotencia, f.MotorRotacao }.Count(x => x.Trim().Length > 0); }
+        <button class="vc-tecnicos-btn" aria-expanded="@_tecnicos" @onclick="() => _tecnicos = !_tecnicos">
+            @(_tecnicos ? "▾" : "▸") Dados técnicos <span class="vc-sub">opcional · família, arranjo, fluido, condições de projeto e motor@(tecnicos > 0 ? $" · {tecnicos} preenchido(s)" : "")</span>
+        </button>
+        @if (_tecnicos)
         {
-            var n = i;
-            <div class="vc-escopo-linha">
-                <span class="vc-escopo-marca">–</span>
-                <input class="cell" value="@escopo[n]" @onchange="e => MudarEscopo(f, n, Txt(e))" />
-                <button class="btn-link perigo" title="Tirar esta linha" @onclick="() => TirarEscopo(f, n)">✕</button>
+            <div class="vc-ident-campos vc-tecnicos">
+                @Texto("Família do equip.", "Familia", f.Familia, v => f.Familia = v)
+                @Texto("Arranjo", "Arranjo", f.Arranjo, v => f.Arranjo = v)
+                @Texto("Tipo de fluido", "TipoFluido", f.TipoFluido, v => f.TipoFluido = v)
+                @Texto("Entrada", "Entrada", f.Entrada, v => f.Entrada = v)
+                @Texto("Caixa de entrada", "CaixaEntrada", f.CaixaEntrada, v => f.CaixaEntrada = v)
+                @Texto("Tipo das pás", "TipoPas", f.TipoPas, v => f.TipoPas = v)
+                @Texto("Acionamento", "Acionamento", f.Acionamento, v => f.Acionamento = v)
+                @Texto("Referência usada", "", f.ReferenciaUsada, v => f.ReferenciaUsada = v)
+                @Texto("Ø do rotor [mm]", "", f.DiametroRotor, v => f.DiametroRotor = v)
+                @Texto("Temp. projeto [ºC]", "", f.TempProjeto, v => f.TempProjeto = v)
+                @Texto("Pressão projeto [mmca]", "", f.PressaoProjeto, v => f.PressaoProjeto = v)
+                @Texto("Motor: potência [kW]", "", f.MotorPotencia, v => f.MotorPotencia = v)
+                @Texto("Motor: rotação [rpm]", "", f.MotorRotacao, v => f.MotorRotacao = v)
             </div>
         }
-        <div class="vc-escopo-acoes">
-            <button class="btn-link" @onclick="() => MaisEscopo(f)">+ linha no escopo</button>
-            <button class="btn-link" title="Volta às linhas padrão (Dados e Importação → Tipos de item e NCM)" @onclick="() => EscopoPadrao(f)">↺ voltar ao padrão</button>
-        </div>
     </div>
 
+    @* o mapa dos custos: cada bloco com o total e o que está em uso; um clique abre e leva até ele *@
+    <div class="vc-mapa">
+        <span class="vc-grupo" style="margin:0">Custos</span>
+        @if (emUsoTotal == 0 && !Buscando) { <span class="nota vc-dica">clique num bloco ou busque a linha (ex.: "rotor") e preencha peso, horas ou quantidade</span><span class="vc-quebra"></span> }
+        @foreach (var s in VentiladorCentrifugo.Secoes)
+        {
+            var sc = s;
+            var tot = VentiladorCentrifugo.TotalDaSecao(f, sc.Codigo);
+            var uso = f.Linhas.Count(l => l.Secao == sc.Codigo && l.Usar != "0");
+            <button class="vc-mapa-chip @(tot > 0 ? "com-valor" : "")" title="@sc.Explicacao" @onclick="() => IrAoBloco(sc.Codigo)">
+                <span>@sc.Nome</span>
+                <small>@(tot > 0 ? $"R$ {VentiladorCentrifugo.Dinheiro(tot)}" : "—")@(uso > 0 ? $" · {uso}" : "")</small>
+            </button>
+        }
+        <span style="flex:1"></span>
+        <button class="btn-link" @onclick="AbrirTodos">abrir todos</button>
+        <button class="btn-link" @onclick="FecharTodos">fechar todos</button>
+    </div>
+    @if (Buscando)
+    {
+        <div class="nota vc-busca-info">Mostrando as linhas com "@_busca.Trim()" · <button class="btn-link" @onclick="@(() => _busca = "")">limpar a busca</button></div>
+    }
     @foreach (var s in VentiladorCentrifugo.Secoes)
     {
         var secao = s;
         var linhas = f.Linhas.Where(l => l.Secao == secao.Codigo).ToList();
-        var visiveis = _soEmUso ? linhas.Where(l => l.Usar != "0").ToList() : linhas;
+        var visiveis = linhas.Where(l => (!_soEmUso || l.Usar != "0") && Combina(l)).ToList();
+        // buscando: só os blocos com resultado, já abertos
+        if (Buscando && visiveis.Count == 0) { continue; }
         var totalSecao = VentiladorCentrifugo.TotalDaSecao(f, secao.Codigo);
         var emUso = linhas.Count(l => l.Usar != "0");
         // bloco sem nada em uso começa fechado (a pessoa abre o que precisa); com algo em uso, aberto
-        var aberta = _abertas.Contains(secao.Codigo) || (emUso > 0 && !_fechadas.Contains(secao.Codigo));
-        <div class="panel vc-secao @(totalSecao > 0 ? "com-valor" : "")">
+        var aberta = Buscando || _abertas.Contains(secao.Codigo) || (emUso > 0 && !_fechadas.Contains(secao.Codigo));
+        // bloco fechado e sem nada em uso não ocupa a tela: abre pelo mapa dos custos (ou pela busca)
+        if (!aberta && emUso == 0) { continue; }
+        <div class="panel vc-secao @(totalSecao > 0 ? "com-valor" : "")" id="@($"vc-sec-{secao.Codigo}")">
             <button class="vc-secao-cab" @onclick="() => Alternar(secao.Codigo, aberta)" aria-expanded="@aberta">
                 <span class="vc-seta">@(aberta ? "▾" : "▸")</span>
                 <strong>@secao.Nome</strong>
@@ -216,7 +226,7 @@
                                     }
                                     else
                                     {
-                                        <input class="cell num vc-num" type="number" min="0" step="any" value="@Inv(l.Medida)" @onchange="e => MudarMedida(l, e)" />
+                                        <input class="cell num vc-num vc-medida" type="number" min="0" step="any" placeholder="0" value="@Vazio(l.Medida)" @onchange="e => MudarMedida(l, e)" />
                                         @if (l.Regra == VentiladorCentrifugo.Regras.Diaria) { <small class="vc-auto"> × 8 h</small> }
                                     }
                                 </td>
@@ -245,7 +255,7 @@
                                     }
                                     else
                                     {
-                                        <input class="cell num vc-num" type="number" min="0" step="any" value="@Inv(l.Valor)" @onchange="e => Campo(() => l.Valor = Num(e) ?? 0m)" />
+                                        <input class="cell num vc-num" type="number" min="0" step="any" placeholder="0" value="@Vazio(l.Valor)" @onchange="e => Campo(() => l.Valor = Num(e) ?? 0m)" />
                                     }
                                 </td>
                                 <td class="right nowrap">@VentiladorCentrifugo.Dinheiro(VentiladorCentrifugo.PorPeca(f, l))</td>
@@ -265,15 +275,35 @@
         </div>
     }
 
+    @* o escopo de fornecimento desta aba (sai no Word): recolhido, com as linhas à vista *@
+    var escopo = EscopoDe(f);
+    <div class="panel vc-escopo">
+        <button class="vc-tecnicos-btn" aria-expanded="@_escopoAberto" @onclick="() => _escopoAberto = !_escopoAberto">
+            @(_escopoAberto ? "▾" : "▸") Escopo de fornecimento <span class="vc-sub">sai no Word · @(escopo.Count(l => l.Trim().Length > 0)) linha(s)@(!_escopoAberto && escopo.Count > 0 ? ": " + string.Join(" · ", escopo.Where(l => l.Trim().Length > 0).Take(3)) : "")</span>
+        </button>
+        @if (_escopoAberto)
+        {
+            @for (var i = 0; i < escopo.Count; i++)
+            {
+                var n = i;
+                <div class="vc-escopo-linha">
+                    <span class="vc-escopo-marca">–</span>
+                    <input class="cell" value="@escopo[n]" @onchange="e => MudarEscopo(f, n, Txt(e))" />
+                    <button class="btn-link perigo" title="Tirar esta linha" @onclick="() => TirarEscopo(f, n)">✕</button>
+                </div>
+            }
+            <div class="vc-escopo-acoes">
+                <button class="btn-link" @onclick="() => MaisEscopo(f)">+ linha no escopo</button>
+                <button class="btn-link" title="Volta às linhas padrão (Dados e Importação → Tipos de item e NCM)" @onclick="() => EscopoPadrao(f)">↺ voltar ao padrão</button>
+            </div>
+        }
+    </div>
+
     var resumo = VentiladorCentrifugo.Resumo(f);
+    @if (resumo.Count > 0)
+    {
     <div class="panel vc-resumo">
         <div class="dash-title">Resumo da tabela de custo</div>
-        @if (resumo.Count == 0)
-        {
-            <div class="nota">Ainda sem custo: escolha em "Usar" as linhas que entram e preencha peso, horas ou quantidade.</div>
-        }
-        else
-        {
             <table class="grid">
                 <thead><tr><th>Categoria</th><th>Tipo</th><th class="right">Custo / ventilador</th><th class="right">Custo total</th><th class="right">%</th></tr></thead>
                 <tbody>
@@ -285,8 +315,8 @@
                     <tr class="vc-total"><td colspan="2">Total</td><td class="right">@VentiladorCentrifugo.Dinheiro(VentiladorCentrifugo.PorVentiladorDe(f))</td><td class="right">@VentiladorCentrifugo.Dinheiro(total)</td><td class="right">100%</td></tr>
                 </tbody>
             </table>
-        }
     </div>
+    }
 
     <datalist id="dl-vc-materiais">
         @foreach (var m in Materiais()) { <option value="@m" /> }
@@ -344,6 +374,51 @@
     }
 
     private static readonly CultureInfo PtBr = new("pt-BR");
+    // ---- o layout da etapa: dados técnicos, escopo, busca e o mapa dos blocos ----
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+    private bool _tecnicos, _escopoAberto;
+    private string _busca = "";
+
+    private bool Buscando => _busca.Trim().Length > 0;
+
+    /// <summary>A linha combina com a busca (descrição, categoria, tipo ou material); sem busca, todas.</summary>
+    private bool Combina(LinhaVentilador l)
+    {
+        if (!Buscando) return true;
+        var alvo = Textos.Simples($"{l.Descricao} {l.Categoria} {l.Tipo} {l.Material}");
+        return Textos.Simples(_busca).Split(' ', StringSplitOptions.RemoveEmptyEntries).All(alvo.Contains);
+    }
+
+    private void TrocarAba(int n)
+    {
+        _atual = n;
+        _confirmarRemover = false;
+    }
+
+    /// <summary>O chip do mapa: abre o bloco e leva até ele (com o foco no primeiro campo).</summary>
+    private async Task IrAoBloco(string codigo)
+    {
+        _busca = "";
+        _fechadas.Remove(codigo);
+        _abertas.Add(codigo);
+        StateHasChanged();
+        await Task.Yield();
+        try { await JS.InvokeAsync<bool>("appIrAoCampo", $"vc-sec-{codigo}"); } catch (JSException) { }
+    }
+
+    private void AbrirTodos()
+    {
+        foreach (var s in VentiladorCentrifugo.Secoes) { _fechadas.Remove(s.Codigo); _abertas.Add(s.Codigo); }
+    }
+
+    private void FecharTodos()
+    {
+        foreach (var s in VentiladorCentrifugo.Secoes) { _abertas.Remove(s.Codigo); _fechadas.Add(s.Codigo); }
+    }
+
+    /// <summary>Zero aparece vazio (o "0" em todas as linhas deixava a tabela difícil de ler).</summary>
+    private static string Vazio(decimal v) => v == 0m ? "" : v.ToString(CultureInfo.InvariantCulture);
+
     private readonly List<(CommercialOfferItem Item, FichaVentilador Ficha)> _abas = new();
     private List<CommercialOfferItem> _outros = new();
     private int _atual;

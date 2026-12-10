@@ -2042,3 +2042,52 @@ tr.td-editando td { background: #f0f7ff; }
 .td-novo-campos label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); flex: 0 1 140px; }
 .td-novo-campos label.td-largo { flex: 1 1 220px; }
 .td-acoes { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+
+/* ===== etapa 3 dos ventiladores: layout enxuto ===== */
+.vc-tabela-custos { margin-top: 0; font-size: 12px; }
+.vc-abas { margin-top: 10px; }
+.vc-aba-nova { justify-content: center; align-items: center; border-style: dashed; color: var(--primary); font-weight: 600; font-size: 13px; min-width: 110px; }
+.vc-barra {
+    position: sticky; top: calc(66px + var(--altura-etapas, 46px) + 6px); z-index: 5;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; padding: 8px 14px;
+    background: #fff; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.vc-barra-item { display: flex; flex-direction: column; line-height: 1.2; min-width: 110px; max-width: 200px; }
+.vc-barra-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-barra-item strong { color: var(--primary); font-size: 14px; }
+.vc-barra-item span { font-size: 12px; color: var(--muted); }
+.vc-barra-num { display: flex; flex-direction: column; line-height: 1.2; padding-left: 14px; border-left: 1px solid var(--border); }
+.vc-barra-num span { font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.vc-barra-num strong { font-size: 15px; white-space: nowrap; }
+.vc-barra-num small { font-size: 11px; color: var(--muted); font-weight: 400; }
+.vc-busca { width: 190px; padding: 6px 10px; }
+.vc-btn-p { padding: 6px 10px; font-size: 13px; }
+.vc-ident { margin-bottom: 12px; padding-top: 14px; padding-bottom: 10px; }
+.vc-ident-campos { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px 12px; }
+.vc-ident-campos > div.vc-dois { display: contents; }
+.vc-ident-campos > div.vc-dois > label { grid-column: span 2; }
+.vc-ident-campos label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); min-width: 0; }
+.vc-ident-campos label .cell { font-weight: 400; color: var(--text); width: 100%; }
+.vc-ident-campos label small { font-weight: 400; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-ident-campos .vc-dois { grid-column: span 2; }
+.vc-tecnicos { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.vc-tecnicos-btn { background: none; border: 0; padding: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--primary); cursor: pointer; text-align: left; }
+.vc-escopo .vc-tecnicos-btn { padding: 0; }
+.vc-mapa { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.vc-mapa-chip { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 10px; background: #fff; cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.vc-mapa-chip small { font-size: 11px; font-weight: 400; color: var(--muted); }
+.vc-mapa-chip:hover { border-color: #93c5fd; }
+.vc-mapa-chip.com-valor { background: #eff6ff; border-color: #bfdbfe; }
+.vc-mapa-chip.com-valor small { color: var(--primary); font-weight: 600; }
+.vc-busca-info { margin: -4px 0 8px; }
+.vc-tabela .vc-medida { background: #fffdf2; border-color: #f1d98a; }
+.vc-tabela tr.usada .vc-medida { background: #fff; border-color: var(--border); }
+.vc-tecnicos.vc-ident-campos { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.vc-dica { font-size: 12px; }
+.vc-quebra { flex-basis: 100%; height: 0; }
+@media (max-width: 1100px) { .vc-ident-campos, .vc-tecnicos.vc-ident-campos { grid-template-columns: repeat(2, minmax(0, 1fr)); } .vc-ident-campos .vc-dois, .vc-ident-campos > div.vc-dois > label { grid-column: span 2; } }
+.vc-tabela .cell.vc-usar { width: 100px; }
+.vc-tabela .cell.vc-mat { width: 150px; }
+.vc-tabela .cell.vc-num { width: 82px; }
+.vc-tabela th, .vc-tabela td { padding-left: 8px; padding-right: 8px; }
+.vc-parte { min-width: 160px; }
