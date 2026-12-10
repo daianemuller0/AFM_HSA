@@ -730,15 +730,19 @@ internal sealed class PreenchimentoDaProposta
 
         // o modelo do compressor: o do item, senão o do equipamento da proposta
         var modelo = PrimeiroCom(item.Modelo, eq?.Modelo);
+        // item de ventilador (aba da ficha de custos): título, referências e escopo são os da aba
+        var ficha = VentiladorCentrifugo.Ler(item);
 
-        // título: o sistema é de compressores ("Partes e Peças para Compressor <modelo>") e, embaixo, a peça
+        // título: o sistema é de compressores ("Partes e Peças para Compressor <modelo>") e, embaixo, a peça;
+        // ventilador: o tipo da oferta com o modelo ("Partes e Peças para Ventilador Modelo X"), numa linha só
         var titulo = paragrafos.FirstOrDefault(p => Texto(p).Contains("PREENCHER!!", StringComparison.Ordinal));
         if (titulo is not null)
-            Escrever(titulo, modelo.Length > 0 ? $"Partes e Peças para Compressor {modelo}" : peca);
+            Escrever(titulo, ficha is not null ? PropostaWord.Ou(item.Description, peca)
+                : modelo.Length > 0 ? $"Partes e Peças para Compressor {modelo}" : peca);
         var pPeca = paragrafos.FirstOrDefault(p => Texto(p).Trim() == "XXXXXX");
         if (pPeca is not null)
         {
-            if (modelo.Length > 0) Escrever(pPeca, peca);
+            if (modelo.Length > 0 && ficha is null) Escrever(pPeca, peca);
             else Tirar(pPeca);
         }
         Tirar(P("(EX: Rotor, Eixo, Cone, Selo)"));
@@ -766,16 +770,30 @@ internal sealed class PreenchimentoDaProposta
             .Select(P).Where(p => p is not null).Select(p => p!).ToList();
         var referencias = new List<string>();
         void Ref(string rotulo, string valor) { if (valor.Length > 0) referencias.Add($"{rotulo}: {valor}"); }
-        Ref("Modelo do compressor", modelo);
-        Ref("Serial Number", serial);
-        Ref("TAG", tags);
         // o Part Number fica no escopo, na linha debaixo da descrição da peça (sem escopo, nas referências)
-        var pnNoEscopo = !servico && pn.Length > 0 && P("Xxxxxxxxxxxx") is not null;
-        if (!pnNoEscopo) Ref("Part Number", pn);
-        if (planta is not null && _o.Plantas.Count > 1) Ref("Planta", PlantasDaProposta.Rotulo(planta));
-        Ref("Aplicação", aplicacao);
-        if (ultima.Length > 0 || original.Length > 0)
-            Ref("Último Fornecimento / Original", PropostaWord.Ou(ultima, "—") + (original.Length > 0 ? $" / {original}" : ""));
+        var pnNoEscopo = ficha is null && !servico && pn.Length > 0 && P("Xxxxxxxxxxxx") is not null;
+        if (ficha is not null)
+        {
+            // ventilador: modelo do ventilador, TAG, part number, planta, aplicação e fornecimento original / último
+            Ref("Modelo do ventilador", modelo);
+            Ref("TAG", PrimeiroCom(ficha.Tag, tags));
+            Ref("Serial Number", ficha.SerialNumber.Trim());
+            Ref("Part Number", pn);
+            if (planta is not null && _o.Plantas.Count > 1) Ref("Planta", PlantasDaProposta.Rotulo(planta));
+            Ref("Aplicação", PrimeiroCom(ficha.Aplicacao, aplicacao));
+            Ref("Fornecimento Original / Último fornecimento", ficha.UltimoFornecimento.Trim());
+        }
+        else
+        {
+            Ref("Modelo do compressor", modelo);
+            Ref("Serial Number", serial);
+            Ref("TAG", tags);
+            if (!pnNoEscopo) Ref("Part Number", pn);
+            if (planta is not null && _o.Plantas.Count > 1) Ref("Planta", PlantasDaProposta.Rotulo(planta));
+            Ref("Aplicação", aplicacao);
+            if (ultima.Length > 0 || original.Length > 0)
+                Ref("Último Fornecimento / Original", PropostaWord.Ou(ultima, "—") + (original.Length > 0 ? $" / {original}" : ""));
+        }
         if (linhasDoModelo.Count > 0)
         {
             var molde = linhasDoModelo[0];
@@ -791,7 +809,26 @@ internal sealed class PreenchimentoDaProposta
 
         // ESCOPO DE FORNECIMENTO
         var material = (bom?.Material ?? "").Trim();
-        if (servico)
+        if (ficha is not null)
+        {
+            // ventilador: as linhas do escopo da aba (as do modelo saem)
+            var linhasEscopo = (ficha.Escopo ?? TiposDeItemRepository.EscopoDeFabrica.ToList()).Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+            var molde = P("Xxxxxxxxxxxx") ?? P("Pintura:");
+            var novas = new List<Paragraph>();
+            if (molde is not null)
+                foreach (var texto in linhasEscopo)
+                {
+                    var linha = (Paragraph)molde.CloneNode(true);
+                    molde.InsertBeforeSelf(linha);
+                    Escrever(linha, texto);
+                    novas.Add(linha);
+                }
+            foreach (var ancora in new[] { "Xxxxxxxxxxxx", "Pintura:", "Balanceamento estático e dinâmico", "Teste não destrutivo no rotor", "mbalagem apropriada para transporte" })
+                while (paragrafos.FirstOrDefault(p => !novas.Contains(p) && Texto(p).Contains(ancora, StringComparison.Ordinal)) is { } velho)
+                    Tirar(velho);
+            if (linhasEscopo.Count == 0) Tirar(P("ESCOPO DE FORNECIMENTO"));
+        }
+        else if (servico)
         {
             // serviço: o título já diz o que é; o escopo de peça não se aplica
             Tirar(P("ESCOPO DE FORNECIMENTO"));
@@ -808,18 +845,18 @@ internal sealed class PreenchimentoDaProposta
                 paragrafos.Insert(paragrafos.IndexOf(pEscopo) + 1, linhaPn);
             }
         }
-        var rotor = !servico && Textos.Simples(peca).Contains("rotor");
-        if (P("Pintura:") is { } pintura)
+        var rotor = ficha is null && !servico && Textos.Simples(peca).Contains("rotor");
+        if (ficha is null && P("Pintura:") is { } pintura)
         {
             if (servico || pn.Length == 0) Tirar(pintura);
             else Escrever(pintura, "Pintura: Conforme projeto original");
         }
-        if (!rotor)
+        if (!rotor && ficha is null)
         {
             Tirar(P("Balanceamento estático e dinâmico"));
             Tirar(P("Teste não destrutivo no rotor"));
         }
-        if (servico) Tirar(P("mbalagem apropriada para transporte"));
+        if (servico && ficha is null) Tirar(P("mbalagem apropriada para transporte"));
 
         // prazo de entrega: a tabelinha "Prazo de entrega: XXXX Dias"; consolidada, a data de entrega confirmada
         var dias = item.PrazoEntregaDias > 0 ? item.PrazoEntregaDias : PricingDaProposta.PrazoEmDias(_o.PrazoEntrega);

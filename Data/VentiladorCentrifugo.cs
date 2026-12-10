@@ -19,7 +19,12 @@ public sealed class FichaVentilador
     public string Familia { get; set; } = "";
     public string Equipamento { get; set; } = "";
     public string PartNumber { get; set; } = "";
+    /// <summary>Antigo campo "Serial Number" da aba (hoje a aba pede a TAG); as fichas antigas passam o valor para a TAG.</summary>
     public string SerialNumber { get; set; } = "";
+    /// <summary>A TAG do ventilador (sai nas referências do item).</summary>
+    public string Tag { get; set; } = "";
+    /// <summary>O escopo de fornecimento desta aba (sai no Word); null = ainda não definido (vale o padrão de Dados).</summary>
+    public List<string>? Escopo { get; set; }
     /// <summary>De onde vem a referência do preço: "Último fornecimento" ou "Original" (vai para a base de referências).</summary>
     public string UltimoFornecimento { get; set; } = "";
     public int Quantidade { get; set; } = 1;
@@ -80,9 +85,9 @@ public static class VentiladorCentrifugo
     public static readonly TipoDeOferta[] TiposDeOferta =
     {
         new("Ventilador completo", "8414.59.90", "Ventilador Completo Howden Modelo"),
-        new("Partes e Peças para Ventiladores", "8414.90.20", "Partes e Peças de Ventilador Howden Modelo"),
-        new("Partes e Peças para compressores", "8414.90.39", "Partes e Peças para compressor Modelo"),
-        new("Partes e Peças para Pré aquecedores", "8404.90.10", "Partes e Peças para Pré aquecedor Modelo"),
+        new("Partes e Peças para Ventiladores", "8414.90.20", "Partes e Peças para Ventilador Modelo"),
+        new("Partes e Peças para compressores", "8414.90.39", "Partes e Peças para Compressor Modelo"),
+        new("Partes e Peças para Pré aquecedores", "8404.90.10", "Partes e Peças para Pré-aquecedor Modelo"),
     };
 
     public static TipoDeOferta TipoDe(string? nome) =>
@@ -307,7 +312,13 @@ public static class VentiladorCentrifugo
     public static FichaVentilador? Ler(CommercialOfferItem it)
     {
         if (string.IsNullOrWhiteSpace(it.FichaVentilador)) return null;
-        try { return JsonSerializer.Deserialize<FichaVentilador>(it.FichaVentilador, Json); }
+        try
+        {
+            var f = JsonSerializer.Deserialize<FichaVentilador>(it.FichaVentilador, Json);
+            // a aba pedia "Serial Number" e a equipe preenchia a TAG: as antigas passam para a TAG
+            if (f is not null && f.Tag.Trim().Length == 0 && f.SerialNumber.Trim().Length > 0) { f.Tag = f.SerialNumber; f.SerialNumber = ""; }
+            return f;
+        }
         catch (JsonException) { return null; }
     }
 
@@ -323,7 +334,8 @@ public static class VentiladorCentrifugo
     /// quantidade), modelo, NCM e descrição pelo tipo da oferta; a ficha fica
     /// gravada no item (JSON).
     /// </summary>
-    public static void Aplicar(FichaVentilador f, CommercialOfferItem it)
+    /// <param name="ncm">a NCM cadastrada para o tipo da oferta (Dados → Tipos de item e NCM); null = a da lista</param>
+    public static void Aplicar(FichaVentilador f, CommercialOfferItem it, string? ncm = null)
     {
         f.Quantidade = Math.Max(f.Quantidade, 1);
         var tipo = TipoDe(f.TipoOferta);
@@ -334,7 +346,8 @@ public static class VentiladorCentrifugo
         it.Modelo = f.Equipamento.Trim();
         it.PartNumber = f.PartNumber.Trim();
         it.SerialNumber = f.SerialNumber.Trim();
-        it.Ncm = tipo.Ncm;
+        it.Tag = f.Tag.Trim();
+        it.Ncm = string.IsNullOrWhiteSpace(ncm) ? tipo.Ncm : ncm.Trim();
         it.Description = $"{tipo.Descricao} {f.Equipamento}".Trim();
         it.TotalPrice = it.Quantity * it.UnitPrice;
     }

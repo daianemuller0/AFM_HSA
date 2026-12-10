@@ -1078,7 +1078,7 @@
 {
 @if (EhVentilador)
 {
-    <VentiladoresEtapa Itens="_items" Bu="@_o.Bu" Mudou="VentiladoresMudaram" />
+    <VentiladoresEtapa Itens="_items" Bu="@_o.Bu" Mudou="VentiladoresMudaram" TipoOfertaPadrao="@TiposDeItem.TipoDaOfertaPadrao(TiposDeItem.NomeDo(_o))" />
 }
 else
 {

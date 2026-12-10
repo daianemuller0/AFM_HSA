@@ -2024,3 +2024,21 @@ tr.ib-pendente td { background: #fff7ed; }
 .inv-dia .cell { max-width: 320px; }
 .inv-exemplos { font-size: 13px; }
 .inv-acoes { display: flex; align-items: center; gap: 10px; }
+
+/* escopo de fornecimento da aba de ventilador */
+.vc-escopo { margin-bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
+.vc-escopo-linha { display: flex; align-items: center; gap: 8px; }
+.vc-escopo-linha .cell { flex: 1; }
+.vc-escopo-marca { color: var(--muted); font-weight: 700; }
+.vc-escopo-acoes { display: flex; gap: 14px; }
+
+/* Dados → Tipos de item e NCM */
+.td-painel { margin-bottom: 14px; }
+.td-grupo { font-weight: 700; color: var(--primary); margin: 12px 0 6px; }
+.td-tabela .cell.td-ncm { width: 120px; } .td-tabela .cell.td-ipi { width: 70px; }
+tr.td-editando td { background: #f0f7ff; }
+.td-novo { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: #fafbfd; display: flex; flex-direction: column; gap: 10px; }
+.td-novo-campos { display: flex; flex-wrap: wrap; gap: 10px; }
+.td-novo-campos label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); flex: 0 1 140px; }
+.td-novo-campos label.td-largo { flex: 1 1 220px; }
+.td-acoes { display: flex; align-items: center; gap: 10px; margin-top: 6px; }

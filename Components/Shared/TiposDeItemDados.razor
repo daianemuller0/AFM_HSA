@@ -1,0 +1,170 @@
+@* Dados e Importação → Tipos de item e NCM: o que a proposta pode propor
+   (itens importados / nacionais) e a NCM de cada tipo. A proposta, ao
+   escolher o tipo (ex.: Partes e peças de ventilador centrífugo), usa a NCM
+   cadastrada aqui. E o escopo de fornecimento padrão das abas de ventilador. *@
+@inject TiposDeItemRepository Tipos
+@inject AuthenticationStateProvider Auth
+
+<div class="panel td-painel">
+    <div class="dash-title" style="margin-bottom:4px">Tipos de item e NCM</div>
+    <p class="nota" style="margin:0 0 12px">O que a proposta pode propor e a NCM (com o IPI) de cada tipo. Ao escolher o tipo na Gerar Proposta, os itens recebem esta NCM. Vale para todos.</p>
+    @if (_msg is not null) { <div class="@(_ok ? "alert-ok" : "alert-error")" style="margin-bottom:10px">@_msg</div> }
+    @foreach (var origem in new[] { TiposDeItem.Importados, TiposDeItem.Nacionais })
+    {
+        var og = origem;
+        <div class="td-grupo">@TiposDeItem.RotuloDaOrigem(og)</div>
+        <table class="grid td-tabela">
+            <thead><tr><th>Item</th><th>NCM</th><th class="right">IPI (%)</th><th>Descrição da NCM</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var t in _tipos.Where(x => x.Origem == og))
+                {
+                    var tt = t;
+                    @if (_editando == t.Id)
+                    {
+                        <tr class="td-editando">
+                            <td><strong>@t.Nome</strong></td>
+                            <td><input class="cell td-ncm" placeholder="0000.00.00" @bind="_fNcm" /></td>
+                            <td><input class="cell td-ipi" inputmode="decimal" placeholder="3,25" @bind="_fIpi" /></td>
+                            <td><input class="cell" placeholder="ex.: Partes e peças de Ventiladores" @bind="_fDescricao" /></td>
+                            <td class="nowrap">
+                                <button class="btn-primary" @onclick="() => Gravar(tt.Origem, tt.Nome)">Salvar</button>
+                                <button class="btn-link" @onclick="() => _editando = null">cancelar</button>
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        <tr>
+                            <td><strong>@t.Nome</strong>@if (t.DoSistema) { <span class="nota"> · do sistema</span> }</td>
+                            <td class="nowrap">@t.Ncm</td>
+                            <td class="right">@((t.Ipi * 100m).ToString("0.##", PtBr))</td>
+                            <td>@t.Descricao</td>
+                            <td class="nowrap">
+                                <button class="btn-link" @onclick="() => Editar(tt)">✎ editar NCM</button>
+                                @if (!t.DoSistema) { <button class="btn-link perigo" @onclick="() => Excluir(tt)">tirar</button> }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    }
+
+    @if (_novo)
+    {
+        <div class="td-novo">
+            <strong>Novo tipo de item</strong>
+            <div class="td-novo-campos">
+                <label>Origem
+                    <select class="cell" @bind="_fOrigem">
+                        <option value="@TiposDeItem.Importados">Itens importados</option>
+                        <option value="@TiposDeItem.Nacionais">Itens nacionais</option>
+                    </select>
+                </label>
+                <label class="td-largo">Item <input class="cell" placeholder="ex.: Trocador de calor" @bind="_fNome" /></label>
+                <label>NCM <input class="cell" placeholder="0000.00.00" @bind="_fNcm" /></label>
+                <label>IPI (%) <input class="cell" inputmode="decimal" placeholder="3,25" @bind="_fIpi" /></label>
+                <label class="td-largo">Descrição da NCM <input class="cell" @bind="_fDescricao" /></label>
+            </div>
+            <div class="td-acoes">
+                <button class="btn-primary" @onclick="() => Gravar(_fOrigem, _fNome, novo: true)">Incluir</button>
+                <button class="btn-link" @onclick="() => _novo = false">cancelar</button>
+            </div>
+        </div>
+    }
+    else
+    {
+        <button class="btn-ghost" style="margin-top:10px" @onclick="AbrirNovo">+ Novo tipo de item</button>
+    }
+</div>
+
+<div class="panel td-painel">
+    <div class="dash-title" style="margin-bottom:4px">Escopo de fornecimento padrão — ventiladores</div>
+    <p class="nota" style="margin:0 0 12px">As linhas que toda aba nova de ventilador traz no escopo (sai no Word). Em cada aba dá para mudar, tirar e acrescentar linhas.</p>
+    @for (var i = 0; i < _escopo.Count; i++)
+    {
+        var n = i;
+        <div class="vc-escopo-linha">
+            <span class="vc-escopo-marca">–</span>
+            <input class="cell" value="@_escopo[n]" @onchange="e => _escopo[n] = e.Value?.ToString() ?? string.Empty" />
+            <button class="btn-link perigo" title="Tirar esta linha" @onclick="() => _escopo.RemoveAt(n)">✕</button>
+        </div>
+    }
+    <div class="td-acoes">
+        <button class="btn-link" @onclick="@(() => _escopo.Add(""))">+ linha</button>
+        <span style="flex:1"></span>
+        <button class="btn-primary" @onclick="GravarEscopo">Salvar o escopo padrão</button>
+    </div>
+</div>
+
+@code {
+    private static readonly System.Globalization.CultureInfo PtBr = new("pt-BR");
+    private List<TiposDeItem.Tipo> _tipos = new();
+    private List<string> _escopo = new();
+    private string? _editando, _msg;
+    private bool _ok, _novo;
+    private string _fOrigem = TiposDeItem.Importados, _fNome = "", _fNcm = "", _fIpi = "", _fDescricao = "";
+    private string _usuario = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _usuario = (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name ?? "";
+        Ler();
+    }
+
+    private void Ler()
+    {
+        _tipos = Tipos.Todos();
+        _escopo = Tipos.EscopoPadrao();
+    }
+
+    private void Editar(TiposDeItem.Tipo t)
+    {
+        _novo = false; _msg = null;
+        _editando = t.Id;
+        (_fNcm, _fDescricao) = (t.Ncm, t.Descricao);
+        _fIpi = (t.Ipi * 100m).ToString("0.##", PtBr);
+    }
+
+    private void AbrirNovo()
+    {
+        _editando = null; _msg = null; _novo = true;
+        _fOrigem = TiposDeItem.Importados; _fNome = _fNcm = _fIpi = _fDescricao = "";
+    }
+
+    private void Gravar(string origem, string nome, bool novo = false)
+    {
+        _msg = null;
+        nome = (nome ?? "").Trim();
+        var digitos = new string((_fNcm ?? "").Where(char.IsDigit).ToArray());
+        var ncm = digitos.Length == 8 ? $"{digitos[..4]}.{digitos[4..6]}.{digitos[6..]}" : "";
+        if (nome.Length == 0) { _ok = false; _msg = "Diga o nome do item."; return; }
+        if (ncm.Length == 0) { _ok = false; _msg = "A NCM tem 8 dígitos, no formato 0000.00.00."; return; }
+        var ipiTexto = (_fIpi ?? "").Replace("%", "").Trim();
+        if (!decimal.TryParse(ipiTexto.Length == 0 ? "0" : ipiTexto, System.Globalization.NumberStyles.Number, PtBr, out var ipi) || ipi is < 0m or > 100m)
+        { _ok = false; _msg = "O IPI é um percentual de 0 a 100 (ex.: 3,25)."; return; }
+        if (novo && _tipos.Any(t => t.Origem == origem && t.Id == TiposDeItem.Id(origem, nome)))
+        { _ok = false; _msg = $"\"{nome}\" já está na lista: use \"editar NCM\"."; return; }
+        Tipos.Gravar(new TiposDeItem.Tipo(origem, nome, ncm, Math.Round(ipi / 100m, 6), (_fDescricao ?? "").Trim()), _usuario);
+        ListasDaProposta.Reler();
+        _editando = null; _novo = false;
+        Ler();
+        _ok = true; _msg = $"{nome}: {TiposDeItem.TextoDaNcm(ncm, Math.Round(ipi / 100m, 6))}.";
+    }
+
+    private void Excluir(TiposDeItem.Tipo t)
+    {
+        Tipos.Excluir(t);
+        ListasDaProposta.Reler();
+        Ler();
+        _ok = true; _msg = $"{t.Nome} saiu da lista.";
+    }
+
+    private void GravarEscopo()
+    {
+        var linhas = _escopo.Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+        Tipos.GravarEscopoPadrao(linhas, _usuario);
+        _escopo = linhas;
+        _ok = true; _msg = "Escopo padrão dos ventiladores salvo: vale para as abas novas.";
+    }
+}

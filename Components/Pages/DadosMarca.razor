@@ -23,6 +23,7 @@
     <button class="view @(_tab == "logo" ? "active" : "")" @onclick='() => _tab = "logo"'>Logo / Marca</button>
     <button class="view @(_tab == "bancos" ? "active" : "")" @onclick='() => _tab = "bancos"'>Dados bancários</button>
     <button class="view @(_tab == "custos" ? "active" : "")" @onclick='() => _tab = "custos"'>Custos padrão</button>
+    <button class="view @(_tab == "tipos" ? "active" : "")" @onclick='() => _tab = "tipos"'>Tipos de item e NCM</button>
     @if (_ehAdm)
     {
         <button class="view @(_tab == "logins" ? "active" : "")" @onclick='() => _tab = "logins"'>Logins e acessos</button>
@@ -160,6 +161,10 @@ else if (_tab == "equipe")
         </tbody>
     </table>
     </div>
+}
+else if (_tab == "tipos")
+{
+    <TiposDeItemDados />
 }
 else if (_tab == "import")
 {

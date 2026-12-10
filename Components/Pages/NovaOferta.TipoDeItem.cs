@@ -77,6 +77,19 @@ public partial class NovaOferta
     {
         _o.TipoDeItem = t.Nome;
         _o.TipoEquipamento = t.AbreFichaDeVentilador ? VentiladorCentrifugo.Ventiladores : "";
+        // completo ↔ partes e peças: as abas de ventilador já criadas acompanham (tipo da oferta, descrição e NCM)
+        if (t.AbreFichaDeVentilador)
+        {
+            var tipoOferta = TiposDeItem.TipoDaOfertaPadrao(t.Nome);
+            var ncmDaOferta = TiposRepo.DoTipoDaOferta(tipoOferta)?.Ncm;
+            foreach (var it in _items)
+            {
+                if (VentiladorCentrifugo.Ler(it) is not { } ficha) continue;
+                if (ficha.TipoOferta is not ("Ventilador completo" or "Partes e Peças para Ventiladores")) continue;
+                ficha.TipoOferta = tipoOferta;
+                VentiladorCentrifugo.Aplicar(ficha, it, ncmDaOferta);
+            }
+        }
         if (t.Ncm.Length > 0) TrocarNcmPadrao(ncmAntes, t.Ncm);
     }
 

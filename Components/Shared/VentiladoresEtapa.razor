@@ -1,5 +1,6 @@
 @using System.Globalization
 @inject TabelaDeCustos Tabela
+@inject TiposDeItemRepository TiposRepo
 @* A etapa dos itens quando a proposta é de ventiladores centrífugos: uma aba por
    item, como as abas "ITEM" da planilha C_HSAXYZ0000-0.xlsm. O total de cada aba,
    dividido pela quantidade, vira o custo unitário do item no pricing. *@
@@ -91,13 +92,13 @@
                         <select class="cell" value="@f.TipoOferta" @onchange="e => Campo(() => f.TipoOferta = Txt(e))">
                             @foreach (var t in VentiladorCentrifugo.TiposDeOferta) { <option value="@t.Nome">@t.Nome</option> }
                         </select>
-                        <small>NCM @VentiladorCentrifugo.TipoDe(f.TipoOferta).Ncm · "@VentiladorCentrifugo.TipoDe(f.TipoOferta).Descricao …"</small>
+                        <small>NCM @NcmDoTipo(f.TipoOferta) · "@VentiladorCentrifugo.TipoDe(f.TipoOferta).Descricao …"</small>
                     </label>
                     <label class="vc-largo">Equipamento (modelo)
                         <input class="cell" placeholder="ex.: SIROCCO 1250 BC" value="@f.Equipamento" @onchange="e => Campo(() => f.Equipamento = Txt(e))" />
                     </label>
                     @Texto("Part Number", "", f.PartNumber, v => f.PartNumber = v)
-                    @Texto("Serial Number", "", f.SerialNumber, v => f.SerialNumber = v)
+                    @Texto("TAG", "", f.Tag, v => f.Tag = v)
                     @Texto("Último fornecimento / Original", "UltimoFornecimento", f.UltimoFornecimento, v => f.UltimoFornecimento = v)
                     <label>Quantidade
                         <input class="cell num" type="number" min="1" step="1" value="@f.Quantidade" @onchange="e => Campo(() => f.Quantidade = Math.Max(1, (int)(Num(e) ?? 1)))" />
@@ -126,6 +127,25 @@
                     @Texto("Rotação [rpm]", "", f.MotorRotacao, v => f.MotorRotacao = v)
                 </div>
             </div>
+        </div>
+    </div>
+
+    @* o escopo de fornecimento desta aba (sai no Word); começa com o padrão de Dados *@
+    <div class="panel vc-escopo">
+        <div class="vc-grupo">Escopo de fornecimento <span class="vc-sub">deste item · sai no Word, uma linha por marcador</span></div>
+        @{ var escopo = EscopoDe(f); }
+        @for (var i = 0; i < escopo.Count; i++)
+        {
+            var n = i;
+            <div class="vc-escopo-linha">
+                <span class="vc-escopo-marca">–</span>
+                <input class="cell" value="@escopo[n]" @onchange="e => MudarEscopo(f, n, Txt(e))" />
+                <button class="btn-link perigo" title="Tirar esta linha" @onclick="() => TirarEscopo(f, n)">✕</button>
+            </div>
+        }
+        <div class="vc-escopo-acoes">
+            <button class="btn-link" @onclick="() => MaisEscopo(f)">+ linha no escopo</button>
+            <button class="btn-link" title="Volta às linhas padrão (Dados e Importação → Tipos de item e NCM)" @onclick="() => EscopoPadrao(f)">↺ voltar ao padrão</button>
         </div>
     </div>
 
@@ -282,6 +302,46 @@
     [Parameter, EditorRequired] public List<CommercialOfferItem> Itens { get; set; } = new();
     /// <summary>Avisa a tela da proposta (recalcular preços e pendências).</summary>
     [Parameter] public EventCallback Mudou { get; set; }
+    /// <summary>O tipo da oferta das abas novas (completo ou partes e peças, pelo que a proposta propõe).</summary>
+    [Parameter] public string TipoOfertaPadrao { get; set; } = "Partes e Peças para Ventiladores";
+
+    /// <summary>A NCM do tipo da oferta: a cadastrada em Dados (Tipos de item e NCM), senão a da lista.</summary>
+    private string NcmDoTipo(string tipoOferta) =>
+        TiposRepo.DoTipoDaOferta(tipoOferta) is { Ncm.Length: > 0 } t ? TiposDeItem.TextoDaNcm(t.Ncm, t.Ipi) : VentiladorCentrifugo.TipoDe(tipoOferta).Ncm;
+
+    // ---- escopo de fornecimento da aba ----
+    private List<string>? _escopoPadrao;
+    private List<string> Padrao => _escopoPadrao ??= TiposRepo.EscopoPadrao();
+
+    private List<string> EscopoDe(FichaVentilador f) => f.Escopo ?? Padrao;
+
+    private async Task MudarEscopo(FichaVentilador f, int i, string texto)
+    {
+        f.Escopo ??= Padrao.ToList();
+        if (i < f.Escopo.Count) f.Escopo[i] = texto.Trim();
+        f.Escopo.RemoveAll(l => l.Length == 0);
+        await Avisar();
+    }
+
+    private async Task TirarEscopo(FichaVentilador f, int i)
+    {
+        f.Escopo ??= Padrao.ToList();
+        if (i < f.Escopo.Count) f.Escopo.RemoveAt(i);
+        await Avisar();
+    }
+
+    private void MaisEscopo(FichaVentilador f)
+    {
+        f.Escopo ??= Padrao.ToList();
+        f.Escopo.Add(" ");   // a linha nova aparece vazia para digitar (vazia ao sair, some)
+    }
+
+    private async Task EscopoPadrao(FichaVentilador f)
+    {
+        _escopoPadrao = null;
+        f.Escopo = Padrao.ToList();
+        await Avisar();
+    }
 
     private static readonly CultureInfo PtBr = new("pt-BR");
     private readonly List<(CommercialOfferItem Item, FichaVentilador Ficha)> _abas = new();
@@ -309,7 +369,7 @@
 
     private async Task Avisar()
     {
-        foreach (var (it, f) in _abas) VentiladorCentrifugo.Aplicar(f, it);
+        foreach (var (it, f) in _abas) VentiladorCentrifugo.Aplicar(f, it, TiposRepo.DoTipoDaOferta(f.TipoOferta)?.Ncm);
         await Mudou.InvokeAsync();
     }
 
@@ -322,6 +382,8 @@
     private async Task NovaAba()
     {
         var f = VentiladorCentrifugo.Nova();
+        f.TipoOferta = TipoOfertaPadrao;
+        f.Escopo = Padrao.ToList();
         foreach (var l in f.Linhas) PelaTabela(l);   // os valores da tabela de custos, como a planilha
         await Acrescentar(f);
     }
@@ -335,7 +397,7 @@
     private async Task Acrescentar(FichaVentilador f)
     {
         var it = new CommercialOfferItem { Quantity = f.Quantidade, Ordem = Itens.Count + 1 };
-        VentiladorCentrifugo.Aplicar(f, it);
+        VentiladorCentrifugo.Aplicar(f, it, TiposRepo.DoTipoDaOferta(f.TipoOferta)?.Ncm);
         Itens.Add(it);
         _abas.Add((it, f));
         _atual = _abas.Count - 1;

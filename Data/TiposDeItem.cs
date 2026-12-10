@@ -17,7 +17,10 @@ public static class TiposDeItem
 {
     public const string Importados = "importados";
     public const string Nacionais = "nacionais";
+    /// <summary>O nome antigo (propostas de antes da separação completo / partes e peças): vale como partes e peças.</summary>
     public const string VentiladorCentrifugo = "Ventilador centrífugo";
+    public const string VentiladorCompleto = "Ventilador centrífugo completo";
+    public const string PartesDeVentilador = "Partes e peças de ventilador centrífugo";
 
     /// <param name="Origem"><see cref="Importados"/> ou <see cref="Nacionais"/>.</param>
     /// <param name="Ipi">A alíquota (0,0325 = 3,25%).</param>
@@ -26,7 +29,8 @@ public static class TiposDeItem
     public sealed record Tipo(string Origem, string Nome, string Ncm, decimal Ipi, string Descricao, bool DoSistema = false)
     {
         public string Id => TiposDeItem.Id(Origem, Nome);
-        public bool AbreFichaDeVentilador => Origem == Nacionais && Textos.Simples(Nome) == Textos.Simples(VentiladorCentrifugo);
+        /// <summary>Ventilador (completo ou partes e peças): a etapa 3 vira a ficha de custos dos ventiladores.</summary>
+        public bool AbreFichaDeVentilador => Origem == Nacionais && Textos.Simples(Nome).Contains("ventilador");
     }
 
     public static readonly Tipo[] DoSistema =
@@ -34,8 +38,25 @@ public static class TiposDeItem
         new(Importados, "Compressor", "8414.90.39", 0m, "Outras peças de compressor", true),
         new(Importados, "Pré-aquecedor", "8404.90.10", 0.0325m, "Partes de pré-aquecedor", true),
         new(Nacionais, "Compressor", "8414.90.39", 0m, "Outras peças de compressor", true),
-        new(Nacionais, VentiladorCentrifugo, "8414.90.20", 0.0325m, "Partes e peças de Ventiladores ou coifas aspirantes", true),
+        new(Nacionais, VentiladorCompleto, "8414.59.90", 0m, "Ventilador Completo", true),
+        new(Nacionais, PartesDeVentilador, "8414.90.20", 0.0325m, "Partes e peças de Ventiladores ou coifas aspirantes", true),
     };
+
+    /// <summary>
+    /// O "Tipo da oferta" de cada aba de ventilador (a lista da planilha) e o
+    /// tipo de item cadastrado de onde vem a NCM dele (aba Dados → Tipos de item e NCM).
+    /// </summary>
+    public static readonly (string TipoOferta, string Origem, string Nome)[] TipoDaOferta =
+    {
+        ("Ventilador completo", Nacionais, VentiladorCompleto),
+        ("Partes e Peças para Ventiladores", Nacionais, PartesDeVentilador),
+        ("Partes e Peças para compressores", Nacionais, "Compressor"),
+        ("Partes e Peças para Pré aquecedores", Importados, "Pré-aquecedor"),
+    };
+
+    /// <summary>O tipo da oferta das abas novas, pelo que a proposta propõe (completo ou partes e peças).</summary>
+    public static string TipoDaOfertaPadrao(string? nomeDoTipo) =>
+        Textos.Simples(nomeDoTipo) == Textos.Simples(VentiladorCompleto) ? "Ventilador completo" : "Partes e Peças para Ventiladores";
 
     public static string Id(string origem, string nome) =>
         Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes($"{origem}|{Textos.Simples(nome)}")))[..20].ToLowerInvariant();
@@ -68,9 +89,13 @@ public static class TiposDeItem
         o.OrigemDosItens is Importados or Nacionais ? o.OrigemDosItens
         : AfmHsa.Data.VentiladorCentrifugo.EhVentilador(o) ? Nacionais : "";
 
-    public static string NomeDo(CommercialOffer o) =>
-        o.TipoDeItem.Trim().Length > 0 ? o.TipoDeItem.Trim()
-        : AfmHsa.Data.VentiladorCentrifugo.EhVentilador(o) ? VentiladorCentrifugo : "";
+    public static string NomeDo(CommercialOffer o)
+    {
+        var nome = o.TipoDeItem.Trim();
+        // as de antes da separação ("Ventilador centrífugo") eram partes e peças
+        if (Textos.Simples(nome) == Textos.Simples(VentiladorCentrifugo)) return PartesDeVentilador;
+        return nome.Length > 0 ? nome : AfmHsa.Data.VentiladorCentrifugo.EhVentilador(o) ? PartesDeVentilador : "";
+    }
 }
 
 /// <summary>Os tipos de item cadastrados (os incluídos pelo "+" e as NCMs trocadas), para todos.</summary>
@@ -117,6 +142,34 @@ public sealed class TiposDeItemRepository
             new("ipi", t.Ipi.ToString(CultureInfo.InvariantCulture)), new("descricao", t.Descricao), new("usuario", ""), new("data", ""),
         }, deleted: true);
     }
+
+    /// <summary>A NCM (e o IPI) do "Tipo da oferta" de uma aba de ventilador, pelo tipo de item cadastrado; null = não cadastrado.</summary>
+    public TiposDeItem.Tipo? DoTipoDaOferta(string? tipoOferta)
+    {
+        var m = TiposDeItem.TipoDaOferta.FirstOrDefault(x => Textos.Igual(x.TipoOferta, tipoOferta));
+        return m.Nome is null ? null : Do(m.Origem, m.Nome);
+    }
+
+    // ---- o escopo de fornecimento padrão das abas de ventilador ----
+    private const string EntidadeEscopo = "escopo_padrao_ventilador";
+
+    public static readonly string[] EscopoDeFabrica = { "Pintura: Conforme projeto original", "Embalagem apropriada para transporte." };
+
+    /// <summary>As linhas que toda aba nova de ventilador traz no escopo de fornecimento (cadastradas em Dados).</summary>
+    public List<string> EscopoPadrao()
+    {
+        var json = _s.ReadLatest(EntidadeEscopo, "id, linhas", r => Fmt.S(r, 1)).FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(json)) return EscopoDeFabrica.ToList();
+        try { return System.Text.Json.JsonSerializer.Deserialize<List<string>>(json) ?? EscopoDeFabrica.ToList(); }
+        catch (System.Text.Json.JsonException) { return EscopoDeFabrica.ToList(); }
+    }
+
+    public void GravarEscopoPadrao(IEnumerable<string> linhas, string usuario) => _s.WriteRow(EntidadeEscopo, new KeyValuePair<string, object?>[]
+    {
+        new("id", "padrao"),
+        new("linhas", System.Text.Json.JsonSerializer.Serialize(linhas.Select(l => l.Trim()).Where(l => l.Length > 0).ToList())),
+        new("usuario", usuario ?? ""), new("data", DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
+    });
 
     /// <summary>As NCMs dos tipos que não estão na lista do modelo (entram na lista de NCM dos itens e no cálculo do IPI).</summary>
     public List<ListasDaProposta.Ncm> NcmsCadastradas() => Todos()

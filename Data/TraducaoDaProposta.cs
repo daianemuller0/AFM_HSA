@@ -278,6 +278,15 @@ public static class TraducaoDaProposta
             // item
             new(R(@"Partes e Peças para Compressor (.+)"), (m, en) => (en ? "Parts and Spare Parts for Compressor " : "Partes y Piezas para Compresor ") + m.Groups[1].Value),
             new(R(@"Modelo do compressor: (.*)"), (m, en) => (en ? "Compressor model: " : "Modelo del compresor: ") + m.Groups[1].Value),
+            // item de ventilador (a aba da ficha de custos) — revisão da equipe: textos EN/ES
+            new(R(@"Partes e Peças para Ventilador Modelo (.+)"), (m, en) => (en ? "Parts and Spare Parts for Fan Model " : "Partes y Piezas para Ventilador Modelo ") + m.Groups[1].Value),
+            new(R(@"Ventilador Completo Howden Modelo (.+)"), (m, en) => (en ? "Complete Howden Fan Model " : "Ventilador Completo Howden Modelo ") + m.Groups[1].Value),
+            new(R(@"Partes e Peças para Pré-aquecedor Modelo (.+)"), (m, en) => (en ? "Parts and Spare Parts for Preheater Model " : "Partes y Piezas para Precalentador Modelo ") + m.Groups[1].Value),
+            new(R(@"Modelo do ventilador: (.*)"), (m, en) => (en ? "Fan model: " : "Modelo del ventilador: ") + m.Groups[1].Value),
+            new(R(@"Fornecimento Original / Último fornecimento: (.*)"), (m, en) =>
+                (en ? "Original Supply / Last Supply: " : "Suministro Original / Último suministro: ")
+                + (Textos.Igual(m.Groups[1].Value, "Último fornecimento") ? (en ? "Last supply" : "Último suministro")
+                   : Textos.Igual(m.Groups[1].Value, "Original") ? "Original" : m.Groups[1].Value)),
             new(R(@"Planta: (.*)"), (m, en) => (en ? "Plant: " : "Planta: ") + m.Groups[1].Value),
             new(R(@"Aplicação: (.*)"), (m, en) => (en ? "Application: " : "Aplicación: ") + m.Groups[1].Value),
             new(R(@"Último Fornecimento / Original: (.*)"), (m, en) =>
