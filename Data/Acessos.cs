@@ -24,7 +24,7 @@ public static class Acessos
     };
 
     /// <summary>Os grupos do menu, na ordem dele.</summary>
-    public static readonly string[] Grupos = { "Gestão de Vendas", "Comercial", "Controle" };
+    public static readonly string[] Grupos = { "Comercial", "Controle" };
 
     /// <param name="Rotas">os caminhos da página (o primeiro é o do menu); vale também o que começa com eles</param>
     public sealed record Pagina(string Chave, string Nome, string Grupo, string[] Rotas);
@@ -35,11 +35,6 @@ public static class Acessos
     /// </summary>
     public static readonly Pagina[] Paginas =
     {
-        new("dashboard", "Central de Inteligência", "Gestão de Vendas", new[] { "/dashboard", "/oportunidades", "/previsao", "/planejamento", "/pecas" }),
-        new("carteira", "Plano de Ação Comercial", "Gestão de Vendas", new[] { "/carteira" }),
-        new("diretoria", "Painel Executivo e Conversões", "Gestão de Vendas", new[] { "/diretoria", "/conversoes" }),
-        new("visitas", "Ações em Campo", "Gestão de Vendas", new[] { "/visitas" }),
-        new("alertas", "Alertas Preditivos", "Gestão de Vendas", new[] { "/alertas" }),
         new("gerar-proposta", "Gerar Proposta", "Comercial", new[] { "/gerar-proposta", "/ofertas/nova" }),
         new("ofertas", "Propostas e follow-up", "Comercial", new[] { "/ofertas", "/follow-up" }),
         new("referencias", "Referências de preço", "Comercial", new[] { "/referencias-custo" }),
@@ -48,7 +43,7 @@ public static class Acessos
         new("historico", "Histórico Aftermarket", "Comercial", new[] { "/historico" }),
         new("clientes", "Clientes e Unidades", "Controle", new[] { "/clientes", "/equipamentos", "/base-instalada" }),
         new("nacionalizacao", "Nacionalização", "Controle", new[] { "/nacionalizacao" }),
-        new("dados", "Dados e Importação", "Controle", new[] { "/dados-marca", "/vendedores", "/marca", "/importar", "/conversao" }),
+        new("dados", "Dados e Importação", "Controle", new[] { "/dados-marca", "/vendedores", "/marca", "/importar", "/conversao", "/pecas" }),
     };
 
     /// <summary>O padrão do aplicador: o grupo Comercial e o Controle, menos Dados e Importação.</summary>
