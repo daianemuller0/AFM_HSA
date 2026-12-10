@@ -16,7 +16,7 @@
         {
             <p class="subtitle">
                 O que já enviamos ao cliente em propostas de ventiladores — vendido ou não, é referência. Nascem ao salvar uma proposta
-                de ventiladores centrífugos (um registro por aba / item) ou de uma planilha. Com o Nº da AF, a linha fica como vendida.
+                de ventiladores centrífugos (um registro por aba / item) ou de uma planilha. O Status (enviada, vendida, perdida…) é marcado na própria lista.
             </p>
         }
         else
@@ -68,7 +68,7 @@
         <InputFile OnChange="Importar" accept=".xlsx,.xlsm,.xls,.csv" />
         <span class="dz-ico">⇪</span>
         <span><strong>Arraste a planilha aqui</strong> ou clique para escolher<br />
-            <small>.xlsx, .xls ou .csv · as colunas do modelo @(_ventiladores ? "de ventiladores" : "de compressores"); a mesma proposta, revisão, cliente, part number@(_ventiladores ? ", modelo" : "") e serial atualiza em vez de duplicar</small></span>
+            <small>.xlsx, .xls ou .csv · as colunas do modelo @(_ventiladores ? "de ventiladores" : "de compressores"); @(_ventiladores ? "o mesmo cliente, CRM, data, modelo, part number, localização e escopo atualiza" : "a mesma proposta, revisão, cliente, part number e serial atualiza") em vez de duplicar</small></span>
     </label>
 </div>
 @if (_excluindo && _adm)
@@ -137,6 +137,41 @@
         <tbody>
             @foreach (var r in Filtradas.Take(_limite))
             {
+                @if (_ventiladores)
+                {
+                    @* a base dos ventiladores, nas colunas da equipe *@
+                    <tr>
+                        <td>@Traco(r.Cliente)</td>
+                        <td class="nowrap">@Traco(r.Crm)</td>
+                        <td class="nowrap">@(r.Data.Length > 0 ? Fmt.Date(r.Data) : "—")</td>
+                        <td class="nowrap" title="@Detalhe(r)">@Traco(r.Modelo)</td>
+                        <td>
+                            <input class="cell ref-uf" list="dl-ultimo-fornecimento" value="@r.UltimoFornecimento" placeholder="—"
+                                   title="De onde vem a referência do preço: último fornecimento ou original" @onchange="e => MudarUltimo(r, e)" />
+                        </td>
+                        <td class="nowrap"><strong>@Traco(r.PartNumber)</strong></td>
+                        <td class="right nowrap">@(r.PrecoTotalLiquido > 0 ? Moedas.Dinheiro(r.MoedaDoPreco, r.PrecoTotalLiquido) : "—")</td>
+                        <td>@Traco(r.Escopo)</td>
+                        <td class="nowrap">@r.MoedaDoPreco.Codigo()</td>
+                        <td class="nowrap">@Traco(r.Aplicador)</td>
+                        <td>@Traco(r.MarketSegments)</td>
+                        <td><input class="cell ref-obs" value="@r.Obs" placeholder="—" @onchange="e => MudarObs(r, e)" /></td>
+                        <td><input class="cell ref-uf" list="dl-status-ref" value="@r.Status" placeholder="—" @onchange="e => MudarStatus(r, e)" /></td>
+                        <td class="nowrap">@Traco(r.Localizacao)</td>
+                        <td class="right nowrap">@(r.ValorEmReais > 0 ? Fmt.Brl(r.ValorEmReais) : "—")</td>
+                        <td class="nowrap">
+                            @if (r.Origem == ReferenciaDeCustoRepository.OrigemPlanilha)
+                            {
+                                <button class="btn-link" title="Apagar esta referência importada" @onclick="() => Apagar(r)">✕</button>
+                            }
+                            else if (r.PropostaId.Length > 0)
+                            {
+                                <a class="btn-link" title="Abrir a proposta @r.Proposta" href="@($"/gerar-proposta/{r.PropostaId}")">abrir</a>
+                            }
+                        </td>
+                    </tr>
+                    continue;
+                }
                 <tr>
                     <td class="nowrap">
                         @if (r.PropostaId.Length > 0) { <a class="btn-link" href="@($"/gerar-proposta/{r.PropostaId}")">@Traco(r.Proposta)</a> }
@@ -201,6 +236,7 @@
     </table>
 </div>
 <datalist id="dl-ultimo-fornecimento"><option value="Último fornecimento" /><option value="Original" /></datalist>
+<datalist id="dl-status-ref"><option value="Em elaboração" /><option value="Enviada" /><option value="Em negociação" /><option value="Vendida" /><option value="Perdida" /><option value="Cancelada" /></datalist>
 @if (Filtradas.Count() > _limite)
 {
     <button class="btn-ghost" style="margin-top:10px" @onclick="() => _limite += 500">Mostrar mais (@(Filtradas.Count() - _limite) restantes)</button>
@@ -256,21 +292,31 @@
 
     private ReferenciaDeCustoRepository Refs => _ventiladores ? RefsVentiladores : RefsCompressores;
 
-    /// <summary>As colunas dos ventiladores: sem a base do custo, com as cinco da equipe no fim.</summary>
-    private static readonly Coluna[] ColunasVentiladores = Colunas.Where(c => c.Nome != "Base do custo")
-        .Concat(new Coluna[]
-        {
-            new("Último fornecimento / Original", r => Textos.Simples(r.UltimoFornecimento)),
-            new("Escopo", r => Textos.Simples(r.Escopo)),
-            new("Aplicador", r => Textos.Simples(r.Aplicador)),
-            new("Market Segments", r => Textos.Simples(r.MarketSegments)),
-            new("OBS", r => Textos.Simples(r.Obs)),
-        }).ToArray();
+    /// <summary>As colunas dos ventiladores, na ordem pedida pela equipe.</summary>
+    private static readonly Coluna[] ColunasVentiladores =
+    {
+        new("Cliente", r => Textos.Simples(r.Cliente)),
+        new("CRM", r => Textos.Simples(r.Crm)),
+        new("Data", r => r.Data),
+        new("Modelo do equipamento", r => Textos.Simples(r.Modelo)),
+        new("Último fornecimento / Original", r => Textos.Simples(r.UltimoFornecimento)),
+        new("Part Number", r => IntelligenceService.NormPn(r.PartNumber)),
+        new("Valor Total (líquido)", r => r.PrecoTotalLiquido, true),
+        new("Escopo", r => Textos.Simples(r.Escopo)),
+        new("Moeda", r => r.MoedaDoPreco.Codigo()),
+        new("Aplicador", r => Textos.Simples(r.Aplicador)),
+        new("Market Segments", r => Textos.Simples(r.MarketSegments)),
+        new("OBS", r => Textos.Simples(r.Obs)),
+        new("Status", r => Textos.Simples(r.Status)),
+        new("Localização", r => Textos.Simples(r.Localizacao)),
+        new("Valor em Reais", r => r.ValorEmReais, true),
+    };
 
     private Coluna[] ColunasDaTela => _ventiladores ? ColunasVentiladores : Colunas;
 
     private (string Codigo, string Nome)[] Filtros => _ventiladores
-        ? new[] { ("", "Todas"), ("vendidas", "Vendidas (com AF)"), ("nao", "Não vendidas") }
+        ? new[] { ("", "Todas") }.Concat(_todas.Select(r => r.Status.Trim()).Where(x => x.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).Select(x => ("st:" + x, x))).ToArray()
         : new[] { ("", "Todas"), ("vendidas", "Vendidas (com AF)"), ("nao", "Não vendidas"), ("cotacao", "Custo de cotação"), ("estimado", "Custo estimado") };
 
     private void TrocarBase(bool ventiladores)
@@ -286,6 +332,12 @@
     private void MudarUltimo(ReferenciaDeCusto r, ChangeEventArgs e)
     {
         r.UltimoFornecimento = (e.Value?.ToString() ?? "").Trim();
+        Gravar(r);
+    }
+
+    private void MudarStatus(ReferenciaDeCusto r, ChangeEventArgs e)
+    {
+        r.Status = (e.Value?.ToString() ?? "").Trim();
         Gravar(r);
     }
 
@@ -339,9 +391,10 @@
                 "nao" => !r.Vendido,
                 "cotacao" => r.BaseDoCusto == ReferenciaDeCustoRepository.Cotacao,
                 "estimado" => r.BaseDoCusto == ReferenciaDeCustoRepository.Estimado,
+                var f when f.StartsWith("st:") => string.Equals(r.Status.Trim(), f[3..], StringComparison.OrdinalIgnoreCase),
                 _ => true,
             }).Where(r => termos.All(t => Textos.Simples(
-                $"{r.NumeroAf} {r.Proposta} {r.Revisao} {r.Cliente} {r.Plantas} {r.Estado} {r.Intercompany} {r.PartNumber} {r.Descricao} {r.Modelo} {r.SerialNumber} {r.Usuario} {r.Escopo} {r.Aplicador} {r.MarketSegments} {r.Obs} {r.UltimoFornecimento}").Contains(t)));
+                $"{r.NumeroAf} {r.Proposta} {r.Revisao} {r.Cliente} {r.Plantas} {r.Estado} {r.Intercompany} {r.PartNumber} {r.Descricao} {r.Modelo} {r.SerialNumber} {r.Usuario} {r.Escopo} {r.Aplicador} {r.MarketSegments} {r.Obs} {r.UltimoFornecimento} {r.Crm} {r.Status} {r.Localizacao}").Contains(t)));
             var col = ColunasDaTela.FirstOrDefault(c => c.Nome == _ordem) ?? ColunasDaTela.First(c => c.Nome == "Data");
             // vazio (sem valor, sem texto) fica sempre no fim, nos dois sentidos
             var comVazio = lista.OrderBy(r => Vazio(col.Chave(r)));

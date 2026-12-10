@@ -69,6 +69,17 @@ public sealed class ReferenciaDeCusto
     public string Aplicador { get; set; } = "";
     public string MarketSegments { get; set; } = "";
     public string Obs { get; set; } = "";
+    /// <summary>O número da oportunidade no CRM.</summary>
+    public string Crm { get; set; } = "";
+    /// <summary>A situação da proposta (em elaboração, enviada, vendida, perdida…).</summary>
+    public string Status { get; set; } = "";
+    /// <summary>Onde fica o cliente / a planta ("Aracruz/ES", "Antofagasta (Chile)").</summary>
+    public string Localizacao { get; set; } = "";
+    /// <summary>O valor total líquido em R$ (convertido pela taxa da proposta quando ela é em outra moeda).</summary>
+    public decimal ValorReais { get; set; }
+
+    /// <summary>O valor em R$: o informado, ou o total líquido quando a moeda já é o real.</summary>
+    public decimal ValorEmReais => ValorReais > 0m ? ValorReais : MoedaDoPreco == AfmHsa.Data.Moeda.Brl ? PrecoTotalLiquido : 0m;
 
     public bool Vendido => NumeroAf.Trim().Length > 0;
 
@@ -113,7 +124,7 @@ public class ReferenciaDeCustoRepository
             "id, part_number, descricao, valor, ta, data, modelo, serial_number, origem, proposta_id, proposta, cliente, usuario, " +
             "revisao, plantas, estado, intercompany, quantidade, preco_unit_liquido, preco_total_liquido, moeda, " +
             "numero_af, venda_por, valor_pacote, base_custo, moeda_custo, qtd_itens_pacote, " +
-            "ultimo_fornecimento, escopo, aplicador, market_segments, obs",
+            "ultimo_fornecimento, escopo, aplicador, market_segments, obs, crm, status, localizacao, valor_reais",
             r => new ReferenciaDeCusto
             {
                 Id = Fmt.S(r, 0), PartNumber = Fmt.S(r, 1), Descricao = Fmt.S(r, 2), Valor = Fmt.Dec(Fmt.S(r, 3)),
@@ -125,6 +136,7 @@ public class ReferenciaDeCustoRepository
                 NumeroAf = Fmt.S(r, 21), VendaPor = Fmt.S(r, 22), ValorPacote = Fmt.Dec(Fmt.S(r, 23)), BaseDoCusto = Fmt.S(r, 24),
                 MoedaCusto = Fmt.S(r, 25), QtdItensPacote = Fmt.Dec(Fmt.S(r, 26)),
                 UltimoFornecimento = Fmt.S(r, 27), Escopo = Fmt.S(r, 28), Aplicador = Fmt.S(r, 29), MarketSegments = Fmt.S(r, 30), Obs = Fmt.S(r, 31),
+                Crm = Fmt.S(r, 32), Status = Fmt.S(r, 33), Localizacao = Fmt.S(r, 34), ValorReais = Fmt.Dec(Fmt.S(r, 35)),
             })
         .Select(SepararRevisao)
         .OrderByDescending(r => r.Data).ThenByDescending(r => r.Proposta)
@@ -191,6 +203,7 @@ public class ReferenciaDeCustoRepository
             new("moeda_custo", r.MoedaCusto), new("qtd_itens_pacote", N(r.QtdItensPacote)),
             new("ultimo_fornecimento", r.UltimoFornecimento), new("escopo", r.Escopo), new("aplicador", r.Aplicador),
             new("market_segments", r.MarketSegments), new("obs", r.Obs),
+            new("crm", r.Crm), new("status", r.Status), new("localizacao", r.Localizacao), new("valor_reais", N(r.ValorReais)),
         };
     }
 
@@ -325,6 +338,13 @@ public class ReferenciaDeCustoRepository
         ["Aplicador"] = (r => r.Aplicador, (r, v) => r.Aplicador = v),
         ["Market Segments"] = (r => r.MarketSegments, (r, v) => r.MarketSegments = v),
         ["OBS"] = (r => r.Obs, (r, v) => r.Obs = v),
+        // as colunas da base de ventiladores
+        ["CRM"] = (r => r.Crm, (r, v) => r.Crm = v),
+        ["Modelo do equipamento"] = (r => r.Modelo, (r, v) => r.Modelo = v),
+        ["Valor Total (líquido)"] = (r => r.PrecoTotalLiquido > 0 ? r.PrecoTotalLiquido.ToString("0.00") : "", (r, v) => r.PrecoTotalLiquido = Numero(v) ?? 0m),
+        ["Status"] = (r => r.Status, (r, v) => r.Status = v),
+        ["Localização"] = (r => r.Localizacao, (r, v) => r.Localizacao = v),
+        ["Valor em Reais"] = (r => r.ValorEmReais > 0 ? r.ValorEmReais.ToString("0.00") : "", (r, v) => r.ValorReais = Numero(v) ?? 0m),
     };
 
     // ================= planilha =================
@@ -359,21 +379,30 @@ public class ReferenciaDeCustoRepository
 
     /// <summary>As colunas da base de ventiladores (as que a equipe pediu), na ordem da tela.</summary>
     public static readonly (string Nome, string[] Apelidos)[] ColunasVentiladores =
-        Colunas.Where(c => c.Nome != "Base do custo")
-            .Concat(new (string, string[])[]
-            {
-                ("Último fornecimento / Original", new[] { "ultimo fornecimento / original", "ultimo fornecimetno / original", "ultimo fornecimento", "ultimo fornecimento original", "original" }),
-                ("Escopo", new[] { "escopo", "tipo da oferta", "escopo de fornecimento" }),
-                ("Aplicador", new[] { "aplicador", "elaborado por", "responsavel" }),
-                ("Market Segments", new[] { "market segments", "market segment", "segmento de mercado", "segmentos de mercado", "segmento" }),
-                ("OBS", new[] { "obs", "observacao", "observacoes", "obs." }),
-            })
-            .ToArray();
+    {
+        ("Cliente", new[] { "cliente" }),
+        ("CRM", new[] { "crm", "numero do crm", "n crm", "oportunidade crm", "numero crm" }),
+        ("Data", new[] { "data", "data da proposta" }),
+        ("Modelo do equipamento", new[] { "modelo do equipamento", "modelo", "modelo do ventilador" }),
+        ("Último fornecimento / Original", new[] { "ultimo fornecimento / original", "ultimo fornecimento original", "ultimo fornecimetno / original", "ultimo fornecimento", "original" }),
+        ("Part Number", new[] { "part number", "partnumber", "pn", "codigo da peca" }),
+        ("Valor Total (líquido)", new[] { "valor total (liquido)", "valor total liquido", "valor total", "preco total liquido", "total liquido" }),
+        ("Escopo", new[] { "escopo", "tipo da oferta", "escopo de fornecimento" }),
+        ("Moeda", new[] { "moeda", "moeda do preco", "moeda da venda" }),
+        ("Aplicador", new[] { "aplicador", "elaborado por", "responsavel" }),
+        ("Market Segments", new[] { "market segments", "market segment", "segmento de mercado", "segmentos de mercado", "segmento" }),
+        ("OBS", new[] { "obs", "observacao", "observacoes", "obs." }),
+        ("Status", new[] { "status", "situacao" }),
+        ("Localização", new[] { "localizacao", "local", "cidade", "localidade" }),
+        ("Valor em Reais", new[] { "valor em reais", "valor em r$", "valor r$", "valor (r$)", "valor reais" }),
+    };
 
     /// <summary>Colunas que podem faltar na planilha sem aviso.</summary>
     private static readonly HashSet<string> Opcionais = new()
     {
         "Moeda", "Moeda do custo", "Modelo", "Serial Number", "Último fornecimento / Original", "Escopo", "Aplicador", "Market Segments", "OBS",
+        // ventiladores: só o cliente e o que identifica o item (modelo / part number) importam
+        "CRM", "Data", "Modelo do equipamento", "Part Number", "Valor Total (líquido)", "Status", "Localização", "Valor em Reais",
     };
 
     private static string ChaveDaColuna(string s) =>
@@ -396,7 +425,7 @@ public class ReferenciaDeCustoRepository
                 if (!indice.ContainsKey(col) && (ChaveDaColuna(col) == h || apelidos.Any(a => ChaveDaColuna(a) == h))) { indice[col] = i; break; }
         }
         // compressor: o part number identifica a peça; ventilador: o part number, o modelo ou a descrição
-        var chaves = DeVentiladores ? new[] { "Part Number", "Modelo", "Descrição" } : new[] { "Part Number" };
+        var chaves = DeVentiladores ? new[] { "Part Number", "Modelo do equipamento", "Cliente" } : new[] { "Part Number" };
         if (!chaves.Any(indice.ContainsKey))
             return (0, new List<string> { $"A planilha não tem a coluna \"{string.Join("\", \"", chaves)}\". Baixe o modelo para ver as colunas." });
         foreach (var (col, _) in ColunasDaBase.Where(c => !Opcionais.Contains(c.Nome) && !indice.ContainsKey(c.Nome)))
@@ -417,9 +446,12 @@ public class ReferenciaDeCustoRepository
             if (r.PrecoTotalLiquido == 0m && r.PrecoUnitLiquido > 0m && r.Quantidade > 0m) r.PrecoTotalLiquido = r.PrecoUnitLiquido * r.Quantidade;
             if (r.PrecoUnitLiquido == 0m && r.PrecoTotalLiquido > 0m && r.Quantidade > 0m) r.PrecoUnitLiquido = Math.Round(r.PrecoTotalLiquido / r.Quantidade, 2);
             if (C(l, "Data").Length > 0 && r.Data.Length == 0) avisos.Add($"Linha {n}: data \"{C(l, "Data")}\" não entendida.");
-            r.Id = "pl-" + Hash($"{r.Proposta}|{r.Revisao}|{r.Cliente}|{IntelligenceService.NormPn(r.PartNumber)}|{r.Plantas}"
-                                + (r.SerialNumber.Length > 0 ? $"|{Textos.Simples(r.SerialNumber)}" : "")
-                                + (DeVentiladores ? $"|{Textos.Simples(r.Modelo)}|{Textos.Simples(r.Descricao)}" : ""));
+            // a moeda é o real e não veio o valor em reais: é o próprio total
+            if (DeVentiladores && r.ValorReais == 0m && r.MoedaDoPreco == AfmHsa.Data.Moeda.Brl) r.ValorReais = r.PrecoTotalLiquido;
+            r.Id = "pl-" + (DeVentiladores
+                ? Hash($"v|{Textos.Simples(r.Cliente)}|{Textos.Simples(r.Crm)}|{r.Data}|{Textos.Simples(r.Modelo)}|{IntelligenceService.NormPn(r.PartNumber)}|{Textos.Simples(r.Localizacao)}|{Textos.Simples(r.Escopo)}")
+                : Hash($"{r.Proposta}|{r.Revisao}|{r.Cliente}|{IntelligenceService.NormPn(r.PartNumber)}|{r.Plantas}"
+                       + (r.SerialNumber.Length > 0 ? $"|{Textos.Simples(r.SerialNumber)}" : "")));
             novas.Add(r);
         }
         // a mesma linha duas vezes na planilha: fica a última
@@ -434,11 +466,9 @@ public class ReferenciaDeCustoRepository
         DeVentiladores
             ? new ReferenciaDeCusto
             {
-                Proposta = "HSA2026-0201", Revisao = "0", Cliente = "Suzano", Plantas = "Aracruz", Estado = "ES", Intercompany = "HSA-SP",
-                PartNumber = "", Modelo = "SIROCCO 1250 BC", SerialNumber = "SN-77881", Quantidade = 1, PrecoUnitLiquido = 385000m, PrecoTotalLiquido = 385000m,
-                Data = "2026-11-18", Valor = 241000m, Descricao = "Ventilador Completo Howden Modelo SIROCCO 1250 BC", NumeroAf = "", VendaPor = "",
-                QtdItensPacote = 1, Moeda = "BRL", MoedaCusto = "BRL", UltimoFornecimento = "Último fornecimento", Escopo = "Ventilador completo",
-                Aplicador = "Adriana S", MarketSegments = "Celulose e papel", Obs = "",
+                Cliente = "Suzano", Crm = "OPP-104577", Data = "2026-11-18", Modelo = "SIROCCO 1250 BC", UltimoFornecimento = "Último fornecimento",
+                PartNumber = "", PrecoTotalLiquido = 385000m, Escopo = "Ventilador completo", Moeda = "BRL", Aplicador = "Adriana S",
+                MarketSegments = "Celulose e papel", Obs = "", Status = "Enviada", Localizacao = "Aracruz/ES", ValorReais = 385000m,
             }
             : new ReferenciaDeCusto
             {

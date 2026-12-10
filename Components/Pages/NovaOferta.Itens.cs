@@ -460,11 +460,20 @@ public partial class NovaOferta
                 nova.Aplicador = PropostaWord.Ou(_o.PreparedBy, _usuario);
                 nova.MarketSegments = _o.MarketSegments ?? "";
                 nova.BaseDoCusto = "";
+                nova.Crm = _o.NumeroCrm ?? "";
+                nova.Status = StatusParaReferencia(_o);
+                nova.Localizacao = planta is not null ? PlantasDaProposta.LugarCurto(planta)
+                    : string.Join(" / ", _o.Plantas.Select(PlantasDaProposta.LugarCurto).Where(l => l.Length > 0).Distinct());
+                if (nova.Localizacao.Length == 0) nova.Localizacao = string.Join("/", new[] { _o.City ?? "", _o.Estado ?? "" }.Where(x => x.Trim().Length > 0));
+                nova.ValorReais = Cambio.MoedaDoPreco(_o) == Moeda.Brl ? nova.PrecoTotalLiquido
+                    : _o.TotalReais > 0m && Total > 0m ? Math.Round(nova.PrecoTotalLiquido * _o.TotalReais / Total, 2) : 0m;
             }
             // a venda (AF, por item ou pacote) e as observações são marcadas depois, nas Referências: fica o que já estava
             if (porId.TryGetValue(it.Id, out var antiga))
             {
                 nova.NumeroAf = antiga.NumeroAf; nova.VendaPor = antiga.VendaPor; nova.Obs = antiga.Obs;
+                // o status trocado à mão nas Referências (vendida, perdida…) fica
+                if (ficha is not null && antiga.Status.Length > 0 && !StatusDaProposta.Contains(antiga.Status)) nova.Status = antiga.Status;
                 if (nova.UltimoFornecimento.Length == 0) nova.UltimoFornecimento = antiga.UltimoFornecimento;
                 if (Igual(antiga, nova)) continue;   // sem mudança, a referência fica como estava
             }
@@ -484,7 +493,14 @@ public partial class NovaOferta
         && a.Estado == b.Estado && a.Intercompany == b.Intercompany && a.Quantidade == b.Quantidade && a.PrecoUnitLiquido == b.PrecoUnitLiquido
         && a.Moeda == b.Moeda && a.Data == b.Data && a.Descricao == b.Descricao && a.BaseDoCusto == b.BaseDoCusto && a.MoedaDoCusto == b.MoedaDoCusto
         && a.ValorPacote == b.ValorPacote && a.QtdItensPacote == b.QtdItensPacote
-        && a.UltimoFornecimento == b.UltimoFornecimento && a.Escopo == b.Escopo && a.Aplicador == b.Aplicador && a.MarketSegments == b.MarketSegments;
+        && a.UltimoFornecimento == b.UltimoFornecimento && a.Escopo == b.Escopo && a.Aplicador == b.Aplicador && a.MarketSegments == b.MarketSegments
+        && a.Crm == b.Crm && a.Status == b.Status && a.Localizacao == b.Localizacao && a.ValorReais == b.ValorReais;
+
+    /// <summary>Os status que a própria proposta dá à referência (os outros são marcados à mão nas Referências).</summary>
+    private static readonly HashSet<string> StatusDaProposta = new(StringComparer.OrdinalIgnoreCase) { "Em elaboração", "Enviada", "Vendida" };
+
+    private static string StatusParaReferencia(CommercialOffer o) =>
+        Consolidacao.Consolidada(o) ? "Vendida" : o.Status == "Enviada" ? "Enviada" : "Em elaboração";
 
     /// <summary>
     /// O pacote da proposta: o valor total líquido que o cliente recebe (todas
