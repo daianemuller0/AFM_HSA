@@ -141,6 +141,9 @@ public static class BackendHost
         // Estado de idioma (PT/EN/ES) por sessão.
         builder.Services.AddScoped<LocState>();
 
+        // conta as abas abertas (o programa da máquina se encerra sozinho quando não há nenhuma)
+        builder.Services.AddSingleton<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, ConexoesDoNavegador>();
+
         var app = builder.Build();
         // os vendedores incluídos pelo "+" na proposta ficam na base, para todos
         ContatosHowden.UsarBase(new ContatosHowdenRepository(app.Services.GetRequiredService<ParquetStore>()));

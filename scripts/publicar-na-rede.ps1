@@ -10,8 +10,10 @@
 #     app\v2026-11-09_1530\                    <- arquivos desta versao
 #
 #  O lancador copia a versao para o computador de quem abre
-#  (%LOCALAPPDATA%\HowdenAFM) e abre de la: o programa e uma JANELA
-#  (sem a janela preta) e fechar a janela encerra tudo. Ninguem roda nada
+#  (%LOCALAPPDATA%\HowdenAFM) e abre de la: o sistema abre no NAVEGADOR
+#  padrao (o programa fica num icone perto do relogio e se encerra sozinho
+#  quando ninguem usa; "Abrir": "janela" no appsettings.Desktop.json volta a
+#  janela propria). Ninguem roda nada
 #  direto da rede, entao da para publicar a qualquer hora - quem esta com
 #  o programa aberto pega a versao nova ao fechar e abrir.
 #
