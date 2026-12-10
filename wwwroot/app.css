@@ -2008,3 +2008,12 @@ tr.ib-pendente td { background: #fff7ed; }
 .mapa-ajuste-ok { color: #166534; background: #ecfdf3; border: 1px solid #bbf7d0; border-radius: 8px; padding: 6px 8px; font-size: 12.5px; font-weight: 600; }
 .mapa-ajuste-nao { color: #991b1b; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 6px 8px; font-size: 12.5px; }
 .mapa-ajuste-acoes { display: flex; align-items: center; gap: 8px; }
+
+/* barra de rolagem em cima das listas largas (js/barra-topo.js) */
+.barra-topo { overflow-x: auto; overflow-y: hidden; height: 14px; margin-bottom: 4px; max-width: 100%;
+    scrollbar-width: auto; scrollbar-color: #94a3b8 #e8edf3; }
+.barra-topo::-webkit-scrollbar { height: 12px; }
+.barra-topo::-webkit-scrollbar-track { background: #e8edf3; border-radius: 6px; }
+.barra-topo::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 6px; border: 2px solid #e8edf3; }
+.barra-topo::-webkit-scrollbar-thumb:hover { background: #64748b; }
+.barra-topo > div { height: 1px; }
