@@ -125,6 +125,8 @@ public static class BackendHost
         builder.Services.AddScoped<TiposDeItemRepository>();
         builder.Services.AddSingleton<RelatorioSemanalService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<RelatorioSemanalService>());
+        // velocidade: lê as listas principais ao abrir e junta os arquivinhos da base
+        builder.Services.AddHostedService<AceleracaoService>();
         // Parâmetros da planilha de custos de importação (padrão: versão 02/03/2022);
         // a seção "Importacao" do appsettings substitui só os valores que trouxer.
         builder.Services.AddSingleton(sp =>

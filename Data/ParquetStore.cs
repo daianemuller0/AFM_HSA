@@ -37,10 +37,15 @@ public sealed class ParquetStore
         }
     }
 
+    // as pastas já criadas (criar de novo é uma ida à rede a cada leitura)
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _pastasCriadas = new();
+
     private string EntityDir(string entity)
     {
         var dir = Path.Combine(Folder, entity);
+        if (_pastasCriadas.ContainsKey(dir) && Directory.Exists(dir)) return dir;
         Directory.CreateDirectory(dir);
+        _pastasCriadas[dir] = true;
         return dir;
     }
 
@@ -63,6 +68,12 @@ public sealed class ParquetStore
 
     /// <summary>Grava uma linha como um novo arquivo Parquet na subpasta da entidade.</summary>
     public void WriteRow(string entity, IReadOnlyList<KeyValuePair<string, object?>> row, bool deleted = false)
+    {
+        try { GravarLinha(entity, row, deleted); }
+        finally { Mudou(entity); }
+    }
+
+    private void GravarLinha(string entity, IReadOnlyList<KeyValuePair<string, object?>> row, bool deleted)
     {
         using var conn = Open();
 
@@ -100,6 +111,12 @@ public sealed class ParquetStore
     /// As linhas podem ter colunas diferentes; usa-se a união (faltantes = NULL).
     /// </summary>
     public void WriteBatch(string entity, IReadOnlyList<IReadOnlyList<KeyValuePair<string, object?>>> rows, bool deleted = false)
+    {
+        try { GravarLote(entity, rows, deleted); }
+        finally { Mudou(entity); }
+    }
+
+    private void GravarLote(string entity, IReadOnlyList<IReadOnlyList<KeyValuePair<string, object?>>> rows, bool deleted)
     {
         if (rows.Count == 0) return;
 
@@ -160,7 +177,7 @@ public sealed class ParquetStore
         var chave = $"{Folder}|{entity}|{selectCols}|{orderBy}";
         if (!_lidos.TryGetValue(chave, out var guardado) || guardado.Assinatura != assinatura)
         {
-            guardado = (assinatura, Consultar(entity, selectCols, orderBy));
+            guardado = (assinatura, ConsultarComNovaTentativa(entity, selectCols, orderBy));
             _lidos[chave] = guardado;
         }
         var list = new List<T>(guardado.Tabela.Rows.Count);
@@ -170,6 +187,23 @@ public sealed class ParquetStore
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Assinatura, DataTable Tabela)> _lidos = new();
+
+    /// <summary>
+    /// Se um arquivo sumir no meio da leitura (outro computador acabou de
+    /// juntar os arquivos da pasta), lê de novo.
+    /// </summary>
+    private DataTable ConsultarComNovaTentativa(string entity, string selectCols, string orderBy)
+    {
+        for (var tentativa = 1; ; tentativa++)
+        {
+            try { return Consultar(entity, selectCols, orderBy); }
+            catch (Exception) when (tentativa < 4)
+            {
+                Mudou(entity);
+                Thread.Sleep(150 * tentativa);
+            }
+        }
+    }
 
     private DataTable Consultar(string entity, string selectCols, string orderBy)
     {
@@ -212,6 +246,8 @@ WHERE _rn = 1 AND NOT _deleted{order};";
         IReadOnlyCollection<string>? soArquivos = null)
     {
         var dir = EntityDir(entity);
+        // arquivos pedidos que já foram juntados (compactação): lê a pasta inteira
+        if (soArquivos is { Count: > 0 } && soArquivos.Any(f => !File.Exists(f))) soArquivos = null;
         if (soArquivos is { Count: 0 } || !Directory.EnumerateFiles(dir, "*.parquet").Any())
             return new List<(T, long, bool, string)>();
 
@@ -227,7 +263,9 @@ WHERE _rn = 1 AND NOT _deleted{order};";
         var lista = selectCols.Split(',').Select(c => c.Trim()).ToList();
         var cols = string.Join(", ", lista.Select(c => presentes.Contains(c) ? c : $"NULL AS {c}"));
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = $"SELECT {cols}, _ts, _deleted, filename FROM read_parquet({fonte}, union_by_name=true, filename=true) ORDER BY _ts;";
+        // a mesma versão (id e _ts) em dois arquivos — junção interrompida — conta uma vez só
+        var dedup = presentes.Contains("id") ? " QUALIFY row_number() OVER (PARTITION BY id, _ts ORDER BY filename) = 1" : "";
+        cmd.CommandText = $"SELECT {cols}, _ts, _deleted, filename FROM read_parquet({fonte}, union_by_name=true, filename=true){dedup} ORDER BY _ts;";
         using var r = cmd.ExecuteReader();
         var saida = new List<(T, long, bool, string)>();
         var n = lista.Count;
@@ -269,6 +307,25 @@ WHERE _rn = 1 AND NOT _deleted{order};";
     /// </summary>
     public string Assinatura(string entity)
     {
+        // a mesma tela pede várias listas seguidas: a pasta é listada no máximo
+        // uma vez por instante (as gravações deste computador renovam na hora)
+        var chave = $"{Folder}|{entity}";
+        if (_assinaturas.TryGetValue(chave, out var a) && DateTime.UtcNow - a.Em < ValidadeDaAssinatura) return a.Valor;
+        var valor = LerAssinatura(entity);
+        _assinaturas[chave] = (DateTime.UtcNow, valor);
+        return valor;
+    }
+
+    /// <summary>Por quanto tempo a lista de arquivos da pasta vale sem ir à rede de novo.</summary>
+    private static readonly TimeSpan ValidadeDaAssinatura = TimeSpan.FromSeconds(2);
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Em, string Valor)> _assinaturas = new();
+
+    /// <summary>A pasta mudou por este computador: a próxima leitura confere a lista de arquivos.</summary>
+    private void Mudou(string entity) => _assinaturas.TryRemove($"{Folder}|{entity}", out _);
+
+    private string LerAssinatura(string entity)
+    {
         var dir = EntityDir(entity);
         var n = 0;
         var maior = "";
@@ -288,6 +345,7 @@ WHERE _rn = 1 AND NOT _deleted{order};";
     /// </summary>
     public int RestaurarDe(string entity, string zip)
     {
+        Mudou(entity);
         var dir = EntityDir(entity);
         var n = 0;
         using var arquivo = System.IO.Compression.ZipFile.OpenRead(zip);
@@ -320,5 +378,71 @@ WHERE _rn = 1 AND NOT _deleted{order};";
         var dir = EntityDir(entity);
         foreach (var f in Directory.EnumerateFiles(dir, "*.parquet"))
             File.Delete(f);
+        Mudou(entity);
+    }
+
+    // ================= compactação =================
+
+    /// <summary>As entidades (subpastas) da pasta de dados.</summary>
+    public IEnumerable<string> Entidades() =>
+        Directory.Exists(Folder)
+            ? Directory.EnumerateDirectories(Folder).Select(Path.GetFileName).Where(n => n is { Length: > 0 } && n != "backups").Select(n => n!)
+            : Enumerable.Empty<string>();
+
+    public int QuantosArquivos(string entity) => Directory.EnumerateFiles(EntityDir(entity), "*.parquet").Count();
+
+    /// <summary>
+    /// Junta os arquivinhos da entidade (um por gravação) num arquivo só, com
+    /// TODAS as linhas — nenhuma versão se perde (o histórico e as recuperações
+    /// continuam iguais); só fica mais rápido ler pela rede. Um computador por
+    /// vez (trava na pasta); o que for gravado durante a junção fica no seu
+    /// arquivo e entra na próxima. Devolve quantos arquivos foram juntados.
+    /// </summary>
+    public int Compactar(string entity, int minimo = 30)
+    {
+        var dir = EntityDir(entity);
+        if (QuantosArquivos(entity) < minimo) return 0;
+        FileStream trava;
+        try { trava = new FileStream(Path.Combine(dir, ".compactando"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose); }
+        catch (IOException) { return 0; }   // outro computador está juntando
+        using (trava)
+        {
+            var arquivos = Directory.GetFiles(dir, "*.parquet").OrderBy(f => f, StringComparer.Ordinal).ToList();
+            if (arquivos.Count < minimo) return 0;
+            var nome = $"{DateTime.UtcNow.Ticks:D19}_compactado_{Guid.NewGuid():N}";
+            var tmp = Path.Combine(dir, nome + ".tmp");
+            var final = Path.Combine(dir, nome + ".parquet");
+            try
+            {
+                using (var conn = Open())
+                using (var cmd = conn.CreateCommand())
+                {
+                    var lista = "[" + string.Join(", ", arquivos.Select(f => $"'{Duck(f).Replace("'", "''")}'")) + "]";
+                    cmd.CommandText = $"COPY (SELECT * FROM read_parquet({lista}, union_by_name=true) ORDER BY _ts) TO '{Duck(tmp).Replace("'", "''")}' (FORMAT PARQUET);";
+                    cmd.ExecuteNonQuery();
+                }
+                // confere antes de apagar: o arquivo novo tem todas as linhas
+                using (var conn = Open())
+                using (var cmd = conn.CreateCommand())
+                {
+                    var lista = "[" + string.Join(", ", arquivos.Select(f => $"'{Duck(f).Replace("'", "''")}'")) + "]";
+                    cmd.CommandText = $"SELECT (SELECT count(*) FROM read_parquet({lista}, union_by_name=true)) = (SELECT count(*) FROM read_parquet('{Duck(tmp).Replace("'", "''")}'));";
+                    if (!Convert.ToBoolean(cmd.ExecuteScalar())) { File.Delete(tmp); return 0; }
+                }
+                File.Move(tmp, final);
+            }
+            catch (Exception)
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                return 0;
+            }
+            var apagados = 0;
+            foreach (var f in arquivos)
+            {
+                try { File.Delete(f); apagados++; } catch { /* em uso: fica (a leitura descarta a duplicata pelo _ts) */ }
+            }
+            Mudou(entity);
+            return apagados;
+        }
     }
 }
