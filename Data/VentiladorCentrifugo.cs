@@ -21,6 +21,8 @@ public sealed class FichaVentilador
     public string PartNumber { get; set; } = "";
     /// <summary>Antigo campo "Serial Number" da aba (hoje a aba pede a TAG); as fichas antigas passam o valor para a TAG.</summary>
     public string SerialNumber { get; set; } = "";
+    /// <summary>A NCM escolhida para esta aba; vazio = a do tipo da oferta (cadastrada em Dados).</summary>
+    public string Ncm { get; set; } = "";
     /// <summary>A TAG do ventilador (sai nas referências do item).</summary>
     public string Tag { get; set; } = "";
     /// <summary>O escopo de fornecimento desta aba (sai no Word); null = ainda não definido (vale o padrão de Dados).</summary>
@@ -347,7 +349,8 @@ public static class VentiladorCentrifugo
         it.PartNumber = f.PartNumber.Trim();
         it.SerialNumber = f.SerialNumber.Trim();
         it.Tag = f.Tag.Trim();
-        it.Ncm = string.IsNullOrWhiteSpace(ncm) ? tipo.Ncm : ncm.Trim();
+        // a NCM da aba (escolhida nela) manda; senão a do tipo da oferta cadastrada; senão a da lista
+        it.Ncm = f.Ncm.Trim().Length > 0 ? f.Ncm.Trim() : string.IsNullOrWhiteSpace(ncm) ? tipo.Ncm : ncm.Trim();
         it.Description = $"{tipo.Descricao} {f.Equipamento}".Trim();
         it.TotalPrice = it.Quantity * it.UnitPrice;
     }

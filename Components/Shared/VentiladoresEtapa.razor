@@ -95,11 +95,16 @@
                 <select class="cell" value="@f.TipoOferta" @onchange="e => Campo(() => f.TipoOferta = Txt(e))">
                     @foreach (var t in VentiladorCentrifugo.TiposDeOferta) { <option value="@t.Nome">@t.Nome</option> }
                 </select>
-                <small>NCM @NcmDoTipo(f.TipoOferta)</small>
             </label>
             <label class="vc-dois">Equipamento (modelo)
                 <input class="cell" placeholder="ex.: SIROCCO 1250 BC" value="@f.Equipamento" @onchange="e => Campo(() => f.Equipamento = Txt(e))" />
                 <small>no Word: "@VentiladorCentrifugo.TipoDe(f.TipoOferta).Descricao @(f.Equipamento.Trim().Length > 0 ? f.Equipamento : "…")"</small>
+            </label>
+            <label class="vc-dois">NCM deste item
+                <select class="cell" value="@f.Ncm" @onchange="e => Campo(() => f.Ncm = Txt(e))">
+                    <option value="">do tipo da oferta: @NcmDoTipo(f.TipoOferta)</option>
+                    @foreach (var n in ListasDaProposta.Ncms) { <option value="@n.Codigo">@n.Texto</option> }
+                </select>
             </label>
             <label>Quantidade
                 <input class="cell num" type="number" min="1" step="1" value="@f.Quantidade" @onchange="e => Campo(() => f.Quantidade = Math.Max(1, (int)(Num(e) ?? 1)))" />
