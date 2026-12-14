@@ -215,8 +215,8 @@ public static class PricingDaProposta
     /// </summary>
     public static decimal? CustoGravado(CommercialOfferItem it) =>
         it.CustoUnitario is > 0 ? it.CustoUnitario
-        : it.Importado ? (it.CustoImportacao is > 0 ? it.CustoImportacao : null)
-        : it.CustoManual is > 0 ? it.CustoManual
+        : it.Importado && it.CustoImportacao is > 0 ? it.CustoImportacao
+        : it.CustoManual is > 0 ? it.CustoManual   // inclui o importado das BUs de fora (HPU, HCHL): o preço de fora digitado
         : it.Nacionalizado && it.CustoReferencia is > 0 ? it.CustoReferencia : null;
 
     /// <summary>

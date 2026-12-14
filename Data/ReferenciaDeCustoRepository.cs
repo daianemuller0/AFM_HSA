@@ -21,6 +21,8 @@ public sealed class ReferenciaDeCusto
     public decimal Valor { get; set; }
     /// <summary>TA usado na proposta para chegar no preço meta (R$, unitário); 0 = sem TA.</summary>
     public decimal Ta { get; set; }
+    /// <summary>Contenção usada na proposta (unitário, na moeda do custo), como o TA; 0 = sem contenção.</summary>
+    public decimal Contencao { get; set; }
     /// <summary>yyyy-MM-dd: a data da proposta.</summary>
     public string Data { get; set; } = "";
     public string Modelo { get; set; } = "";
@@ -122,7 +124,7 @@ public class ReferenciaDeCustoRepository
     private const string ColunasDaReferencia = "id, part_number, descricao, valor, ta, data, modelo, serial_number, origem, proposta_id, proposta, cliente, usuario, " +
             "revisao, plantas, estado, intercompany, quantidade, preco_unit_liquido, preco_total_liquido, moeda, " +
             "numero_af, venda_por, valor_pacote, base_custo, moeda_custo, qtd_itens_pacote, " +
-            "ultimo_fornecimento, escopo, aplicador, market_segments, obs, crm, status, localizacao, valor_reais";
+            "ultimo_fornecimento, escopo, aplicador, market_segments, obs, crm, status, localizacao, valor_reais, contencao";
 
     public List<ReferenciaDeCusto> Todas() => _store
         .ReadLatest(_entidade, ColunasDaReferencia, Ler)
@@ -146,6 +148,7 @@ public class ReferenciaDeCustoRepository
                 MoedaCusto = Fmt.S(r, 25), QtdItensPacote = Fmt.Dec(Fmt.S(r, 26)),
                 UltimoFornecimento = Fmt.S(r, 27), Escopo = Fmt.S(r, 28), Aplicador = Fmt.S(r, 29), MarketSegments = Fmt.S(r, 30), Obs = Fmt.S(r, 31),
                 Crm = Fmt.S(r, 32), Status = Fmt.S(r, 33), Localizacao = Fmt.S(r, 34), ValorReais = Fmt.Dec(Fmt.S(r, 35)),
+                Contencao = Fmt.Dec(Fmt.S(r, 36)),
             };
 
     /// <summary>As referências antigas gravavam "CÓDIGO-C2" na proposta: vira proposta + revisão.</summary>
@@ -210,6 +213,7 @@ public class ReferenciaDeCustoRepository
             new("ultimo_fornecimento", r.UltimoFornecimento), new("escopo", r.Escopo), new("aplicador", r.Aplicador),
             new("market_segments", r.MarketSegments), new("obs", r.Obs),
             new("crm", r.Crm), new("status", r.Status), new("localizacao", r.Localizacao), new("valor_reais", N(r.ValorReais)),
+            new("contencao", N(r.Contencao)),
         };
     }
 
@@ -367,6 +371,7 @@ public class ReferenciaDeCustoRepository
         ["Data"] = (r => r.DataComoData?.ToString("dd/MM/yyyy") ?? "", (r, v) => r.Data = DataIso(v)),
         ["Custo unit."] = (r => r.Valor.ToString("0.00"), (r, v) => r.Valor = Numero(v) ?? 0m),
         ["TA"] = (r => r.Ta.ToString("0.00"), (r, v) => r.Ta = Numero(v) ?? 0m),
+        ["Contenção"] = (r => r.Contencao.ToString("0.00"), (r, v) => r.Contencao = Numero(v) ?? 0m),
         ["Descrição"] = (r => r.Descricao, (r, v) => r.Descricao = v),
         ["Nº AF"] = (r => r.NumeroAf, (r, v) => r.NumeroAf = v),
         ["Vendido por"] = (r => r.VendaPor, (r, v) => r.VendaPor = VendaPorDe(v)),
@@ -409,6 +414,7 @@ public class ReferenciaDeCustoRepository
         ("Data", new[] { "data", "data da proposta" }),
         ("Custo unit.", new[] { "custo unit (r$)", "custo unit", "custo unitario", "custo unit r$", "custo" }),
         ("TA", new[] { "ta (r$)", "ta", "ta r$" }),
+        ("Contenção", new[] { "contencao", "contencao (r$)", "contencao r$" }),
         ("Descrição", new[] { "descricao", "descricao da peca" }),
         ("Nº AF", new[] { "n af", "numero da af", "no af", "af", "n da af", "numero af" }),
         ("Vendido por", new[] { "vendido por", "venda por", "item ou total", "item/pacote", "por item ou total" }),
@@ -442,7 +448,7 @@ public class ReferenciaDeCustoRepository
     /// <summary>Colunas que podem faltar na planilha sem aviso.</summary>
     private static readonly HashSet<string> Opcionais = new()
     {
-        "Moeda", "Moeda do custo", "Modelo", "Serial Number", "Último fornecimento / Original", "Escopo", "Aplicador", "Market Segments", "OBS",
+        "Moeda", "Moeda do custo", "Contenção", "Modelo", "Serial Number", "Último fornecimento / Original", "Escopo", "Aplicador", "Market Segments", "OBS",
         // ventiladores: só o cliente e o que identifica o item (modelo / part number) importam
         "CRM", "Data", "Modelo do equipamento", "Part Number", "Valor Total (líquido)", "Status", "Localização", "Valor em Reais",
     };

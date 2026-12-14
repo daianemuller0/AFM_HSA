@@ -74,7 +74,7 @@
             {
                 @if (_cConfirmarDesfazer)
                 {
-                    <span class="cs-desfazer">Desfazer a consolidação? A proposta volta como estava antes (preço, margem, TA, PV, referência, entrega e pagamento).
+                    <span class="cs-desfazer">Desfazer a consolidação? A proposta volta como estava antes (preço, margem, TA, contenção, PV, referência, entrega e pagamento).
                         <button class="btn-primary perigo" @onclick="DesfazerConsolidacao">Sim, desfazer</button>
                         <button class="btn-link" @onclick="() => _cConfirmarDesfazer = false">cancelar</button>
                     </span>
@@ -269,9 +269,10 @@
                     @if (_cZerarMn == true)
                     {
                         <div class="cs-pergunta">
-                            <strong>Adicionar margem de negociação no TA ou no frete?</strong>
+                            <strong>Adicionar margem de negociação no TA, na contenção ou no frete?</strong>
                             <div class="seg">
                                 <button class='@(_cMnDestino == "ta" ? "on" : "")' @onclick='() => { _cMnDestino = "ta"; _cErro = null; }'>No TA</button>
+                                <button class='@(_cMnDestino == "contencao" ? "on" : "")' @onclick='() => { _cMnDestino = "contencao"; _cErro = null; }'>Na contenção</button>
                                 <button class='@(_cMnDestino == "frete" ? "on" : "")' @onclick='() => { _cMnDestino = "frete"; _cErro = null; }'>No frete</button>
                                 <button class='@(_cMnDestino == "dividir" ? "on" : "")' @onclick='() => { _cMnDestino = "dividir"; _cErro = null; }'>Dividir</button>
                                 <button class='@(_cMnDestino == "nao" ? "on" : "")' @onclick='() => { _cMnDestino = "nao"; _cErro = null; }'>Não</button>
@@ -282,13 +283,17 @@
                             {
                                 <span>O valor da margem de negociação vira custo (TA) nos itens, na proporção do custo de cada um. O preço de venda não muda e a margem total do projeto fica a mesma.</span>
                             }
+                            else if (_cMnDestino == "contencao")
+                            {
+                                <span>O valor da margem de negociação vira custo (contenção) nos itens, na proporção do custo de cada um. O preço de venda não muda e a margem total do projeto fica a mesma.</span>
+                            }
                             else if (_cMnDestino == "frete")
                             {
                                 <span>O valor da margem de negociação entra no frete da proposta@(_o.FreteCusto > 0m ? $" (hoje {Cambio.DinheiroDoCusto(_o, _o.FreteCusto)})" : "")</span><span>, que se divide pelos itens pelo valor de cada um. O preço de venda não muda e a margem total do projeto fica a mesma.</span>
                             }
                             else if (_cMnDestino == "dividir")
                             {
-                                <span>O valor da margem de negociação é dividido: uma parte vira TA nos itens (na proporção do custo de cada um) e a outra entra no frete. As partes somam 100%; o preço de venda não muda e a margem total fica a mesma.</span>
+                                <span>O valor da margem de negociação é dividido entre o TA e a contenção dos itens (na proporção do custo de cada um) e o frete. As partes somam 100% (use 0% no que não entra); o preço de venda não muda e a margem total fica a mesma.</span>
                             }
                             else if (_cMnDestino == "nao")
                             {
@@ -305,11 +310,16 @@
                                 <small>≈ @Cambio.DinheiroDoCusto(_o, valorMn * _cPctTa / 100m)</small>
                             </label>
                             <span class="cs-mais">+</span>
+                            <label class="cs-campo">% na contenção
+                                <input class="cell num" type="number" min="0" max="100" step="1" value="@_cPctContencao.ToString(CultureInfo.InvariantCulture)" @onchange="MudarPctContencao" />
+                                <small>≈ @Cambio.DinheiroDoCusto(_o, valorMn * _cPctContencao / 100m)</small>
+                            </label>
+                            <span class="cs-mais">+</span>
                             <label class="cs-campo">% no frete
                                 <input class="cell num" type="number" min="0" max="100" step="1" value="@_cPctFrete.ToString(CultureInfo.InvariantCulture)" @onchange="MudarPctFrete" />
                                 <small>≈ @Cambio.DinheiroDoCusto(_o, valorMn * _cPctFrete / 100m)</small>
                             </label>
-                            <span class="cs-soma @(_cPctTa + _cPctFrete == 100m ? "ok" : "erro")">= @((_cPctTa + _cPctFrete).ToString("0.##", PtBr))%</span>
+                            <span class="cs-soma @(SomaDosPctC == 100m ? "ok" : "erro")">= @(SomaDosPctC.ToString("0.##", PtBr))%</span>
                         </div>
                     }
                     else if (_cZerarMn == false)
@@ -480,7 +490,7 @@
                         </table>
                         <div class="cs-tabela-rolante">
                         <table class="grid cs-itens">
-                            <thead><tr><th>Item</th><th class="right">Preço antes</th><th class="right">Preço consolidado</th><th class="right">TA (@Rc/un.)</th>@if (_cDatasPorItem) { <th>Entrega</th> }</tr></thead>
+                            <thead><tr><th>Item</th><th class="right">Preço antes</th><th class="right">Preço consolidado</th><th class="right">TA (@Rc/un.)</th><th class="right">Contenção (@Rc/un.)</th>@if (_cDatasPorItem) { <th>Entrega</th> }</tr></thead>
                             <tbody>
                                 @foreach (var (i, antes, depois, alvo) in res.Itens)
                                 {
@@ -491,6 +501,7 @@
                                         <td class="right nowrap">@DinheiroC(antes)</td>
                                         <td class="right nowrap @(difItem ? "cs-mudou" : "")">@DinheiroC(depois)</td>
                                         <td class="right nowrap">@(it.CustoTa > 0m ? Math.Round(it.CustoTa, 2).ToString("N2", PtBr) : "—")</td>
+                                        <td class="right nowrap">@(it.CustoContencao > 0m ? Math.Round(it.CustoContencao, 2).ToString("N2", PtBr) : "—")</td>
                                         @if (_cDatasPorItem) { <td class="nowrap">@(Consolidacao.Data(it.DataEntrega)?.ToString("dd/MM/yyyy") ?? "—") @if (Consolidacao.Data(it.DataEntrega) is DateOnly dr) { @Prazo(dr, it.PrazoEntregaDias > 0 ? it.PrazoEntregaDias : PricingDaProposta.PrazoEmDias(_o.PrazoEntrega), true) }</td> }
                                     </tr>
                                 }
@@ -1336,7 +1347,7 @@ else
                 </div>
             }
             <div class="it-filtros">
-                @foreach (var (cod, nome) in DeFora ? new[] { ("", "Todos"), ("pend", "Sem custo") } : new[] { ("", "Todos"), ("pend", "Sem custo"), ("imp", "Importados"), ("nac", "Nacionais") })
+                @foreach (var (cod, nome) in new[] { ("", "Todos"), ("pend", "Sem custo"), ("imp", "Importados"), ("nac", DeFora ? "Comprados" : "Nacionais") })
                 {
                     <button class="chip @(_filtroItens == cod ? "active" : "")" @onclick="() => _filtroItens = cod">@nome</button>
                 }
@@ -1358,12 +1369,12 @@ else
                 <thead>
                     <tr class="it-grupos">
                         <th rowspan="2" class="it-c-num">#</th><th rowspan="2">Peça</th><th rowspan="2" class="right it-c-qtd">Qtd</th>
-                        <th colspan="4" class="g-custo">Custo (@Rc)</th>
+                        <th colspan="5" class="g-custo">Custo (@Rc)</th>
                         <th colspan="2" class="g-venda">Venda (@moedaVenda)</th>
                         <th rowspan="2" class="it-c-acoes"></th>
                     </tr>
                     <tr>
-                        <th class="right g-custo it-c-v">Unit.</th><th class="right g-custo it-c-fr" title="frete do item por unidade: o frete da proposta × a participação do item no custo">Frete</th><th class="right g-custo it-c-ta" title="@Rc por unidade, somado ao custo: o da meta aparece sozinho; dá para digitar">TA</th><th class="right g-custo it-c-v">Total</th>
+                        <th class="right g-custo it-c-v">Unit.</th><th class="right g-custo it-c-fr" title="frete do item por unidade: o frete da proposta × a participação do item no custo">Frete</th><th class="right g-custo it-c-ta" title="@Rc por unidade, somado ao custo: o da meta aparece sozinho; dá para digitar">TA</th><th class="right g-custo it-c-ta" title="@Rc por unidade, somado ao custo, como o TA: digitada">Contenção</th><th class="right g-custo it-c-v">Total</th>
                         <th class="right g-venda it-c-v">Unit.</th><th class="right g-venda it-c-v">Total</th>
                     </tr>
                 </thead>
@@ -1383,6 +1394,7 @@ else
                                 <td colspan="2"><strong class="item-demais">@it.Description</strong>
                                     <div class="it-sub">custos da tabela do pricing além dos itens</div></td>
                                 <td class="right g-custo">—</td>
+                                <td class="right g-custo"></td>
                                 <td class="right g-custo"></td>
                                 <td class="right g-custo"></td>
                                 <td class="right g-custo">@N2(DemaisCustos(custosLado, prLado))</td>
@@ -1429,7 +1441,14 @@ else
                                            @onchange="e => MudarTaDoItem(it, e)" />
                                     @if (it.CustoTa > 0m) { <div class="it-sub">@(it.TaManual ? "digitado" : "da meta")</div> }
                                 </td>
-                                <td class="right g-custo" title="@(custoIt is decimal ctt ? $"total com frete e TA · {N2(ctt)} un." : "")">@(custoIt is decimal ct ? N2(ct * it.Quantity) : "—")</td>
+                                <td class="right g-custo">
+                                    <input class="cell num it-in it-in-ta @(it.CustoContencao > 0m ? "manual" : "")" type="number" min="0" step="0.01" placeholder="—"
+                                           @key="@($"cont-{Versao(it)}-{Math.Round(it.CustoContencao, 2)}")"
+                                           title="@($"Digite a contenção ({Rc} por unidade)")"
+                                           value="@(it.CustoContencao > 0m ? Math.Round(it.CustoContencao, 2).ToString(CultureInfo.InvariantCulture) : "")"
+                                           @onchange="e => MudarContencaoDoItem(it, e)" />
+                                </td>
+                                <td class="right g-custo" title="@(custoIt is decimal ctt ? $"total com frete, TA e contenção · {N2(ctt)} un." : "")">@(custoIt is decimal ct ? N2(ct * it.Quantity) : "—")</td>
                                 <td class="right g-venda">@(it.UnitPrice > 0 ? V(it.UnitPrice) : "—")
                                     @if (it.PrecoMeta > 0) { <div class="it-sub" title="preço meta (unitário)">meta @V(it.PrecoMeta)</div> }
                                     @if (RefPrecoDo(it) is { } rp)
@@ -1446,7 +1465,7 @@ else
                         </tr>
                         @if (aberto && it != _itemDemais)
                         {
-                            <tr class="it-detalhe" @key="@("d-" + idx)"><td colspan="10">@CamposDoItem(it, novo: false)</td></tr>
+                            <tr class="it-detalhe" @key="@("d-" + idx)"><td colspan="11">@CamposDoItem(it, novo: false)</td></tr>
                         }
                     }
                 </tbody>
@@ -1837,8 +1856,8 @@ else
                         <tr class="@(valor != 0m ? "custo-com-valor" : "")">
                             <td>@l.Nome
                                 @if (l.MaoDeObra) { <span class="selo-mo" title="entra na parte MO de Reforma/Service">MO</span> }
-                                @if (cod == "COMPRADOS") { <span class="sub-cel">recebe os itens nacionalizados</span> }
-                                @if (cod == "IMPORTADOS") { <span class="sub-cel">recebe os itens importados (custo da importação)</span> }
+                                @if (cod == "COMPRADOS") { <span class="sub-cel">@(DeFora ? "recebe os itens não marcados como importados (preço de fora)" : "recebe os itens nacionalizados")</span> }
+                                @if (cod == "IMPORTADOS") { <span class="sub-cel">@(DeFora ? "recebe os itens marcados como importados (preço de fora)" : "recebe os itens importados (custo da importação)")</span> }
                                 @if (adicional != 0m) { <span class="sub-cel">recebe @CustosAdicionaisDaProposta.NomeDe(cod) (custos adicionais)</span> }
                             </td>
                             <td class="right nowrap">@(itens is decimal iv ? Cu(iv) : "")</td>
@@ -2552,9 +2571,11 @@ else
                 if (unit is decimal c && c > 0)
                 {
                     puro += c * it.Quantity;
-                    c += frete.GetValueOrDefault(it) + it.CustoTa;   // o frete (pelo peso) e o TA do preço meta entram no custo do item
+                    c += frete.GetValueOrDefault(it) + it.CustoTa + it.CustoContencao;   // o frete, o TA e a contenção entram no custo do item
                     com.Add((it, c));
-                    if (Imp(it)) importados += c * it.Quantity; else nacionais += c * it.Quantity;   // de fora: produto comprado
+                    // a linha do pricing pelo "importado" do item — também nas BUs de fora (HPU, HCHL),
+                    // que não usam a tabela de importação: o preço de fora vai para PROD. IMPORTADOS
+                    if (it.Importado) importados += c * it.Quantity; else nacionais += c * it.Quantity;
                 }
                 else sem.Add(it);
             }
@@ -3210,6 +3231,12 @@ else
                                @onchange="e => MudarCustoDoItem(it, e)" />
                     </label>
                     <small class="it-nota @(CustoDeFora(it) is null ? "custo-indisp" : "")">@(CustoDeFora(it) is null ? "sem custo: digite o preço de fora" : $"BU {_o.Bu}: sem importação — o preço de fora + frete + margem")</small>
+                    <div class="it-linha-campo">
+                        <label class="chk-inline" title="Só indica a linha do pricing: importado vai para PROD. IMPORTADOS; senão, PROD. COMPRADOS (sem a tabela de importação)">
+                            <input type="checkbox" checked="@it.Importado" @onchange="e => MarcarImportadoDe(it, e)" /> importado
+                        </label>
+                        <small class="it-nota">@(it.Importado ? "no pricing: PROD. IMPORTADOS" : "no pricing: PROD. COMPRADOS")</small>
+                    </div>
                 }
                 else
                 {
@@ -3271,12 +3298,18 @@ else
                            value="@(it.CustoTa > 0m ? Math.Round(it.CustoTa, 2).ToString(CultureInfo.InvariantCulture) : "")" @onchange="e => MudarTaDoItem(it, e)" />
                 </label>
                 <small class="it-nota">@(it.CustoTa > 0m ? (it.TaManual ? "TA digitado (o item fica sem preço meta)" : "TA calculado pelo preço meta") : "com preço meta, o TA aparece sozinho; ou digite")</small>
+                <label>Contenção (@Rc por unidade)
+                    <input class="cell num" type="number" min="0" step="0.01" placeholder="sem contenção" @key="@($"contd-{Versao(it)}-{Math.Round(it.CustoContencao, 2)}")"
+                           value="@(it.CustoContencao > 0m ? Math.Round(it.CustoContencao, 2).ToString(CultureInfo.InvariantCulture) : "")" @onchange="e => MudarContencaoDoItem(it, e)" />
+                </label>
+                <small class="it-nota">entra no custo como o TA; com preço meta, o TA se ajusta para o preço continuar na meta</small>
                 @if (!novo && CustoDoItem(it) is decimal ctotal)
                 {
                     <div class="it-composicao">
                         <span>base @Cu(custoBase ?? 0m)</span>
                         @if (FreteDo(it) > 0m) { <span>+ frete @Cu(FreteDo(it))</span> }
                         @if (it.CustoTa > 0m) { <span>+ TA @Cu(Math.Round(it.CustoTa, 2))</span> }
+                        @if (it.CustoContencao > 0m) { <span>+ contenção @Cu(Math.Round(it.CustoContencao, 2))</span> }
                         <strong>= @Cu(ctotal) un.</strong>
                     </div>
                 }
@@ -3286,6 +3319,7 @@ else
                         <span class="it-ref-rot">Custo de referência</span>
                         <strong>@Moedas.Dinheiro(refCusto.MoedaDoCusto, refCusto.Valor)</strong>
                         @if (refCusto.Ta > 0m) { <span>+ TA @Moedas.Dinheiro(refCusto.MoedaDoCusto, refCusto.Ta)</span> }
+                        @if (refCusto.Contencao > 0m) { <span>+ contenção @Moedas.Dinheiro(refCusto.MoedaDoCusto, refCusto.Contencao)</span> }
                         <span class="it-ref-de">@Fmt.Date(refCusto.Data) · @refCusto.Proposta @SeloBase(refCusto.BaseDoCusto)</span>
                         @if (!Imp(it) && refCusto.MoedaDoCusto == MoedaCusto && refCusto.Valor != custoBase)
                         {
@@ -3377,8 +3411,8 @@ else
     private bool PassaNoFiltro(CommercialOfferItem it) => _filtroItens switch
     {
         "pend" => it != _itemDemais && CustoDoItem(it) is null,
-        "imp" => Imp(it),
-        "nac" => it != _itemDemais && !Imp(it),
+        "imp" => it.Importado && it != _itemDemais,
+        "nac" => it != _itemDemais && !it.Importado,
         _ => true,
     };
 

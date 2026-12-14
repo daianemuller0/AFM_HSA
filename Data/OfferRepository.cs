@@ -309,7 +309,7 @@ public class OfferRepository
         "id, offer_id, description, quantity, unit_price, total_price, " +
         "equipment_id, part_number, nacionalizado, custo_referencia, custo_data, ultima_venda, ultima_venda_data, " +
         "importado, valor_moeda, custo_importacao, ordem, ncm, custo_manual, custo_unitario, prazo_entrega_dias, " +
-        "modelo, serial_number, tag, preco_meta, custo_ta, peso_kg, base_custo, ta_manual, origem_importacao, ficha_ventilador, data_entrega";
+        "modelo, serial_number, tag, preco_meta, custo_ta, peso_kg, base_custo, ta_manual, origem_importacao, ficha_ventilador, data_entrega, custo_contencao";
 
     private static CommercialOfferItem LerItem(IDataReader r) => new CommercialOfferItem
         {
@@ -323,7 +323,7 @@ public class OfferRepository
             CustoManual = DecOuNull(Fmt.S(r, 18)), CustoUnitario = DecOuNull(Fmt.S(r, 19)), PrazoEntregaDias = Fmt.Int(Fmt.S(r, 20)),
             Modelo = Fmt.S(r, 21), SerialNumber = Fmt.S(r, 22), Tag = Fmt.S(r, 23),
             PrecoMeta = Fmt.Dec(Fmt.S(r, 24)), CustoTa = Fmt.Dec(Fmt.S(r, 25)), PesoKg = Fmt.Dec(Fmt.S(r, 26)), BaseCusto = Fmt.S(r, 27), TaManual = Fmt.S(r, 28) == "1", OrigemImportacao = Fmt.S(r, 29), FichaVentilador = Fmt.S(r, 30),
-            DataEntrega = Fmt.S(r, 31),
+            DataEntrega = Fmt.S(r, 31), CustoContencao = Fmt.Dec(Fmt.S(r, 32)),
         };
 
     public List<CommercialOfferItem> AllItems() => _s.ReadLatest("commercialOfferItems", ColunasDoItem, LerItem);
@@ -375,6 +375,6 @@ public class OfferRepository
             new("custo_manual", DOuVazio(it.CustoManual)), new("custo_unitario", DOuVazio(it.CustoUnitario)),
             new("prazo_entrega_dias", it.PrazoEntregaDias.ToString()),
             new("modelo", it.Modelo), new("serial_number", it.SerialNumber), new("tag", it.Tag),
-            new("preco_meta", D(it.PrecoMeta)), new("custo_ta", D(it.CustoTa)), new("peso_kg", D(it.PesoKg)), new("base_custo", it.BaseCusto), new("ta_manual", it.TaManual ? "1" : "0"), new("origem_importacao", it.OrigemImportacao), new("ficha_ventilador", it.FichaVentilador), new("data_entrega", it.DataEntrega),
+            new("preco_meta", D(it.PrecoMeta)), new("custo_ta", D(it.CustoTa)), new("peso_kg", D(it.PesoKg)), new("base_custo", it.BaseCusto), new("ta_manual", it.TaManual ? "1" : "0"), new("origem_importacao", it.OrigemImportacao), new("ficha_ventilador", it.FichaVentilador), new("data_entrega", it.DataEntrega), new("custo_contencao", D(it.CustoContencao)),
         };
 }

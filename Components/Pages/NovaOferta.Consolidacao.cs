@@ -20,9 +20,12 @@ namespace AfmHsa.Components.Pages;
 /// <item>levar a margem de negociação ao TA: o valor dela vira custo nos itens
 ///   (TA), na proporção do custo de cada um — o preço de cada item não muda e
 ///   a margem total fica a mesma;</item>
+/// <item>levar a margem de negociação à contenção: igual ao TA, mas o valor vai
+///   para a contenção dos itens;</item>
 /// <item>levar a margem de negociação ao frete: o valor dela entra no frete da
 ///   proposta (dividido pelos itens pelo valor de cada um) — o total não muda e
 ///   a margem total fica a mesma;</item>
+/// <item>dividir: uma parte no TA, outra na contenção e outra no frete (somam 100%);</item>
 /// <item>preço novo por item (o pedido não bateu): o TA de cada item é
 ///   ajustado para o preço dele cair exatamente no valor do pedido.</item>
 /// </list>
@@ -36,29 +39,39 @@ public partial class NovaOferta
 
     private string _cProjeto = "", _cPedido = "";
     private bool? _cZerarMn;
-    /// <summary>Para onde vai a margem de negociação zerada: "ta" (TA dos itens), "frete" (frete da proposta), "nao" (a margem total sobe); null = sem resposta.</summary>
+    /// <summary>Para onde vai a margem de negociação zerada: "ta" (TA dos itens), "contencao" (contenção dos itens), "frete" (frete da proposta), "dividir", "nao" (a margem total sobe); null = sem resposta.</summary>
     private string? _cMnDestino;
-    /// <summary>Na divisão ("dividir"): o % da margem de negociação que vai para o TA (o resto vai para o frete).</summary>
-    private decimal _cPctTa = 50m, _cPctFrete = 50m;
+    /// <summary>Na divisão ("dividir"): o % da margem de negociação que vai para o TA, para a contenção e para o frete (somam 100%).</summary>
+    private decimal _cPctTa = 50m, _cPctContencao, _cPctFrete = 50m;
 
-    /// <summary>As frações da margem de negociação que vão para o TA e para o frete.</summary>
-    private (decimal Ta, decimal Frete) PartesDaMn() => _cMnDestino switch
+    private decimal SomaDosPctC => _cPctTa + _cPctContencao + _cPctFrete;
+
+    /// <summary>As frações da margem de negociação que vão para o TA, para a contenção e para o frete.</summary>
+    private (decimal Ta, decimal Contencao, decimal Frete) PartesDaMn() => _cMnDestino switch
     {
-        "ta" => (1m, 0m),
-        "frete" => (0m, 1m),
-        "dividir" => (_cPctTa / 100m, _cPctFrete / 100m),
-        _ => (0m, 0m),
+        "ta" => (1m, 0m, 0m),
+        "contencao" => (0m, 1m, 0m),
+        "frete" => (0m, 0m, 1m),
+        "dividir" => (_cPctTa / 100m, _cPctContencao / 100m, _cPctFrete / 100m),
+        _ => (0m, 0m, 0m),
     };
 
+    // na divisão, mexer no TA ou na contenção deixa o frete com o que sobra (dá para ajustar o frete à mão)
     private void MudarPctTa(Microsoft.AspNetCore.Components.ChangeEventArgs e)
     {
-        if (Numero(e) is decimal v) { _cPctTa = Math.Clamp(Math.Round(v, 2), 0m, 100m); _cPctFrete = 100m - _cPctTa; }
+        if (Numero(e) is decimal v) { _cPctTa = Math.Clamp(Math.Round(v, 2), 0m, 100m); _cPctFrete = Math.Max(0m, 100m - _cPctTa - _cPctContencao); }
+        _cErro = null;
+    }
+
+    private void MudarPctContencao(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        if (Numero(e) is decimal v) { _cPctContencao = Math.Clamp(Math.Round(v, 2), 0m, 100m); _cPctFrete = Math.Max(0m, 100m - _cPctTa - _cPctContencao); }
         _cErro = null;
     }
 
     private void MudarPctFrete(Microsoft.AspNetCore.Components.ChangeEventArgs e)
     {
-        if (Numero(e) is decimal v) { _cPctFrete = Math.Clamp(Math.Round(v, 2), 0m, 100m); _cPctTa = 100m - _cPctFrete; }
+        if (Numero(e) is decimal v) _cPctFrete = Math.Clamp(Math.Round(v, 2), 0m, 100m);
         _cErro = null;
     }
     private decimal? _cValor;
@@ -78,8 +91,8 @@ public partial class NovaOferta
     private ResultadoDaConsolidacao? _cResultado;
     private bool _cConfirmarDesfazer;
 
-    /// <param name="CustoDaMn">o valor da margem de negociação levado ao custo (TA dos itens ou frete), na moeda do custo</param>
-    /// <param name="MnDestino">"ta", "frete" ou "nao"</param>
+    /// <param name="CustoDaMn">o valor da margem de negociação levado ao custo (TA, contenção ou frete), na moeda do custo</param>
+    /// <param name="MnDestino">"ta", "contencao", "frete", "dividir" ou "nao"</param>
     /// <param name="TaDoAjuste">o TA acrescentado para os itens caírem nos preços do pedido (moeda do custo)</param>
     private sealed record ResultadoDaConsolidacao(decimal TotalAntes, decimal TotalDepois, decimal MargemAntes, decimal MargemDepois,
         decimal MnAntes, decimal MnValor, decimal CustoDaMn, string MnDestino, decimal TaDoAjuste, List<(int Indice, decimal Antes, decimal Depois, decimal? Alvo)> Itens);
@@ -116,6 +129,7 @@ public partial class NovaOferta
         _cZerarMn = _o.MargemNegociacao > 0m ? null : false;
         _cMnDestino = null;
         _cPctTa = _cPctFrete = 50m;
+        _cPctContencao = 0m;
         _cValor = null;
         _cMoeda = MoedaDaProposta.Codigo();
         _cConferido = _cNaoBate = _cAjustarItens = false;
@@ -177,8 +191,8 @@ public partial class NovaOferta
                 return;
             case 2:
                 if (_cZerarMn is null) { _cErro = "Responda: zerar a margem de negociação?"; return; }
-                if (_cZerarMn == true && _cMnDestino is null) { _cErro = "Responda: adicionar a margem de negociação no TA, no frete, dividir entre os dois, ou não?"; return; }
-                if (_cMnDestino == "dividir" && _cPctTa + _cPctFrete != 100m) { _cErro = $"As partes têm de somar 100% (hoje {_cPctTa + _cPctFrete:0.##}%)."; return; }
+                if (_cZerarMn == true && _cMnDestino is null) { _cErro = "Responda: adicionar a margem de negociação no TA, na contenção, no frete, dividir, ou não?"; return; }
+                if (_cMnDestino == "dividir" && SomaDosPctC != 100m) { _cErro = $"As partes têm de somar 100% (hoje {SomaDosPctC:0.##}%)."; return; }
                 _passoC = 3;
                 return;
             case 3:
@@ -208,12 +222,17 @@ public partial class NovaOferta
         if (r.MnAntes <= _o.MargemNegociacao) return "";
         if (r.CustoDaMn <= 0.005m) return " · a margem total sobe";
         var total = Cambio.DinheiroDoCusto(_o, r.CustoDaMn);
+        string Parte(decimal pct, string onde) => $"{pct:0.##}% {onde} ({Cambio.DinheiroDoCusto(_o, r.CustoDaMn * pct / 100m)})";
+        var partes = new List<string>();
+        if (_cPctTa > 0m) partes.Add(Parte(_cPctTa, "no TA dos itens"));
+        if (_cPctContencao > 0m) partes.Add(Parte(_cPctContencao, "na contenção dos itens"));
+        if (_cPctFrete > 0m) partes.Add(Parte(_cPctFrete, "no frete") + $" — frete agora {Cambio.DinheiroDoCusto(_o, _o.FreteCusto)}");
         return r.MnDestino switch
         {
             "ta" => $" · {total} levados ao TA dos itens",
+            "contencao" => $" · {total} levados à contenção dos itens",
             "frete" => $" · {total} levados ao frete (agora {Cambio.DinheiroDoCusto(_o, _o.FreteCusto)})",
-            "dividir" => $" · {total} levados ao custo: {_cPctTa:0.##}% no TA dos itens ({Cambio.DinheiroDoCusto(_o, r.CustoDaMn * _cPctTa / 100m)}) e "
-                         + $"{_cPctFrete:0.##}% no frete ({Cambio.DinheiroDoCusto(_o, r.CustoDaMn * _cPctFrete / 100m)}; frete agora {Cambio.DinheiroDoCusto(_o, _o.FreteCusto)})",
+            "dividir" => $" · {total} levados ao custo: {string.Join("; ", partes)}",
             _ => " · a margem total sobe",
         };
     }
@@ -369,26 +388,30 @@ public partial class NovaOferta
         }
 
         var taDepoisDoAjuste = _items.Sum(i => i.CustoTa * i.Quantity);
+        var contencaoAntes = _items.Sum(i => i.CustoContencao * i.Quantity);
         var freteAntes = _o.FreteCusto;
 
-        // a margem de negociação: zerada, o valor dela vai para o TA, para o frete ou dividido
-        // entre os dois (as partes somam 100%), até a margem total ficar a mesma; "nao" = a margem sobe
+        // a margem de negociação: zerada, o valor dela vai para o TA, para a contenção, para o frete ou
+        // dividido entre eles (as partes somam 100%), até a margem total ficar a mesma; "nao" = a margem sobe
         if (_cZerarMn == true && mnAntes > 0m)
         {
-            var (parteTa, parteFrete) = PartesDaMn();
-            if (parteTa + parteFrete > 0m)
+            var (parteTa, parteContencao, parteFrete) = PartesDaMn();
+            if (parteTa + parteContencao + parteFrete > 0m)
             {
                 var alvoMargem = PricingAtual(Custos).MargemTotal;
                 var custo = Custos.ComCusto.Where(x => x.It != _itemDemais).ToList();
                 var taBase = custo.ToDictionary(x => x.It, x => x.It.CustoTa);
+                var contencaoBase = custo.ToDictionary(x => x.It, x => x.It.CustoContencao);
                 var somaCusto = custo.Sum(x => x.Unit * x.It.Quantity);
                 var freteBase = _o.FreteCusto;
-                if (somaCusto <= 0m) { parteFrete += parteTa; parteTa = 0m; }
+                if (somaCusto <= 0m) { parteFrete += parteTa + parteContencao; parteTa = parteContencao = 0m; }
                 _o.MargemNegociacao = 0m;
-                // X = o valor total levado ao custo: X × parteTa nos itens (na proporção do custo), X × parteFrete no frete
+                // X = o valor total levado ao custo: X × parteTa no TA e X × parteContencao na contenção dos itens
+                // (na proporção do custo de cada um), X × parteFrete no frete
                 decimal Diferenca(decimal x)
                 {
                     if (parteTa > 0m) foreach (var (it, unit) in custo) it.CustoTa = taBase[it] + x * parteTa / somaCusto * unit;
+                    if (parteContencao > 0m) foreach (var (it, unit) in custo) it.CustoContencao = contencaoBase[it] + x * parteContencao / somaCusto * unit;
                     _o.FreteCusto = freteBase + x * parteFrete;
                     return PricingAtual(Custos).MargemTotal - alvoMargem;
                 }
@@ -430,9 +453,10 @@ public partial class NovaOferta
         var itens = ItensDoPedido().Select(x => (x.Indice, precosAntes[x.Indice], x.It.UnitPrice,
             _cAjustarItens ? _cPrecos.GetValueOrDefault(x.Indice) : (decimal?)null)).ToList();
         _cResultado = new ResultadoDaConsolidacao(totalAntes, Total, margemAntes, rDepois.MargemTotal, mnAntes, mnValor,
-            _items.Sum(i => i.CustoTa * i.Quantity) - taDepoisDoAjuste + (_o.FreteCusto - freteAntes), _cMnDestino ?? "nao",
+            _items.Sum(i => i.CustoTa * i.Quantity) - taDepoisDoAjuste
+                + (_items.Sum(i => i.CustoContencao * i.Quantity) - contencaoAntes) + (_o.FreteCusto - freteAntes), _cMnDestino ?? "nao",
             taDepoisDoAjuste - taAntes, itens);
-        if (demais && (_cAjustarItens || _cMnDestino is "ta" or "frete" or "dividir"))
+        if (demais && (_cAjustarItens || _cMnDestino is "ta" or "contencao" or "frete" or "dividir"))
             _cErro = "Esta proposta tem a linha \"Serviços e demais custos\": o total bate com o pedido, mas a divisão entre os itens pode mudar alguns centavos. Confira no resumo.";
     }
 

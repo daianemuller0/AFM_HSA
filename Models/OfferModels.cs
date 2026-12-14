@@ -359,6 +359,13 @@ public class CommercialOfferItem
     /// </summary>
     public bool TaManual { get; set; }
 
+    /// <summary>
+    /// Contenção: custo (unitário, na moeda do custo) acrescentado ao item, como
+    /// o TA — entra no custo antes do pricing e recebe a margem de negociação na
+    /// consolidação. Sempre digitada (o preço meta só calcula o TA).
+    /// </summary>
+    public decimal CustoContencao { get; set; }
+
     /// <summary>Peso unitário (kg). Não é mais usado (o frete se divide pelo valor); fica para as propostas já gravadas.</summary>
     public decimal PesoKg { get; set; }
 

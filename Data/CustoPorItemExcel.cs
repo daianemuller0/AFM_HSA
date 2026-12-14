@@ -7,11 +7,11 @@ namespace AfmHsa.Data;
 public sealed record CustoDoItemNaPlanilha(
     int Item, string PartNumber, string Descricao, string Modelo, string SerialNumber, string Tag, string Origem,
     int PrazoDias, int Quantidade, decimal? CustoUnitario, decimal FreteUnitario, decimal TaUnitario, decimal PrecoMeta,
-    decimal PrecoUnitario, decimal PrecoTotal);
+    decimal PrecoUnitario, decimal PrecoTotal, decimal ContencaoUnitaria = 0m);
 
 /// <summary>
 /// O custo de cada item da proposta e o preço dele: custo unitário (R$), o
-/// frete que coube a ele (pelo valor), o TA
+/// frete que coube a ele (pelo valor), a contenção, o TA
 /// quando existe (marcado em amarelo — o custo acrescentado para o preço chegar
 /// na meta), o custo total e o preço unitário e total na moeda da proposta.
 /// Para conferir item a item e para o pedido de compras.
@@ -61,8 +61,8 @@ public static class CustoPorItemExcel
         var titulos = new[]
         {
             "Item", "Part Number", "Descrição", "Modelo", "Serial Number", "TAG", "Origem", "Prazo (dias)", "Qtd",
-            $"Custo unit. ({rc})", $"Frete unit. ({rc})", $"TA unit. ({rc})", $"Custo unit. c/ frete e TA ({rc})",
-            $"Custo total ({rc})", $"Frete total ({rc})", $"TA total ({rc})",
+            $"Custo unit. ({rc})", $"Frete unit. ({rc})", $"TA unit. ({rc})", $"Contenção unit. ({rc})", $"Custo unit. c/ frete, TA e contenção ({rc})",
+            $"Custo total ({rc})", $"Frete total ({rc})", $"TA total ({rc})", $"Contenção total ({rc})",
             $"Preço meta ({moeda.Rotulo()})", $"Preço unit. ({moeda.Rotulo()})", $"Preço total ({moeda.Rotulo()})",
         };
         const int linhaTitulo = 11;
@@ -92,23 +92,26 @@ public static class CustoPorItemExcel
                 ws.Cell(lin, 10).Value = cu;
                 ws.Cell(lin, 11).Value = l.FreteUnitario;
                 ws.Cell(lin, 12).Value = l.TaUnitario;
-                ws.Cell(lin, 13).FormulaA1 = $"J{lin}+K{lin}+L{lin}";
-                ws.Cell(lin, 14).FormulaA1 = $"M{lin}*I{lin}";
-                ws.Cell(lin, 15).FormulaA1 = $"K{lin}*I{lin}";
-                ws.Cell(lin, 16).FormulaA1 = $"L{lin}*I{lin}";
+                ws.Cell(lin, 13).Value = l.ContencaoUnitaria;
+                ws.Cell(lin, 14).FormulaA1 = $"J{lin}+K{lin}+L{lin}+M{lin}";
+                ws.Cell(lin, 15).FormulaA1 = $"N{lin}*I{lin}";
+                ws.Cell(lin, 16).FormulaA1 = $"K{lin}*I{lin}";
+                ws.Cell(lin, 17).FormulaA1 = $"L{lin}*I{lin}";
+                ws.Cell(lin, 18).FormulaA1 = $"M{lin}*I{lin}";
             }
             else ws.Cell(lin, 10).Value = "sem custo";
-            if (l.PrecoMeta > 0) ws.Cell(lin, 17).Value = l.PrecoMeta;
-            ws.Cell(lin, 18).Value = l.PrecoUnitario;
-            ws.Cell(lin, 19).Value = l.PrecoTotal;
+            if (l.PrecoMeta > 0) ws.Cell(lin, 19).Value = l.PrecoMeta;
+            ws.Cell(lin, 20).Value = l.PrecoUnitario;
+            ws.Cell(lin, 21).Value = l.PrecoTotal;
 
-            // o item com TA fica marcado: o TA e o preço que ele formou
-            if (l.TaUnitario > 0m)
+            // o item com TA ou contenção fica marcado: o valor acrescentado e o preço que ele formou
+            if (l.TaUnitario > 0m || l.ContencaoUnitaria > 0m)
             {
-                foreach (var col in new[] { 12, 13, 16, 17, 18, 19 })
+                foreach (var col in new[] { 12, 13, 14, 17, 18, 19, 20, 21 })
                     ws.Cell(lin, col).Style.Fill.SetBackgroundColor(amarelo);
-                ws.Cell(lin, 12).Style.Font.SetBold();
-                ws.Cell(lin, 18).Style.Font.SetBold();
+                if (l.TaUnitario > 0m) ws.Cell(lin, 12).Style.Font.SetBold();
+                if (l.ContencaoUnitaria > 0m) ws.Cell(lin, 13).Style.Font.SetBold();
+                ws.Cell(lin, 20).Style.Font.SetBold();
             }
             lin++;
         }
@@ -118,20 +121,20 @@ public static class CustoPorItemExcel
         ws.Cell(lin, 1).Value = "TOTAL";
         if (ultima > linhaTitulo)
         {
-            foreach (var col in new[] { "I", "N", "O", "P", "S" })
+            foreach (var col in new[] { "I", "O", "P", "Q", "R", "U" })
                 ws.Cell($"{col}{lin}").FormulaA1 = $"SUM({col}{linhaTitulo + 1}:{col}{ultima})";
         }
         ws.Range(lin, 1, lin, titulos.Length).Style.Font.SetBold().Border.SetTopBorder(XLBorderStyleValues.Medium);
 
         // ---------- formatos e legenda ----------
-        ws.Range(linhaTitulo + 1, 10, lin, 16).Style.NumberFormat.Format = fmtReal;
-        ws.Range(linhaTitulo + 1, 17, lin, 19).Style.NumberFormat.Format = fmtVenda;
+        ws.Range(linhaTitulo + 1, 10, lin, 18).Style.NumberFormat.Format = fmtReal;
+        ws.Range(linhaTitulo + 1, 19, lin, 21).Style.NumberFormat.Format = fmtVenda;
         ws.Range(linhaTitulo, 1, lin, titulos.Length).Style.Border.SetInsideBorder(XLBorderStyleValues.Hair)
             .Border.SetOutsideBorder(XLBorderStyleValues.Thin);
-        ws.Cell(lin + 2, 1).Value = "Amarelo: item com TA — o custo acrescentado para o preço chegar no preço meta.";
+        ws.Cell(lin + 2, 1).Value = "Amarelo: item com TA ou contenção — o custo acrescentado ao item (o TA do preço meta ou digitado; a contenção digitada).";
         ws.Cell(lin + 2, 1).Style.Fill.SetBackgroundColor(amarelo);
         ws.Cell(lin + 3, 1).Value = "Frete: o frete da proposta dividido pelo valor de cada item (custo unit. × quantidade) — o mesmo % sobre o custo de todos.";
-        ws.Cell(lin + 4, 1).Value = "O preço é o custo (com o frete e o TA) × o fator do pricing, no nível de impostos escolhido; uso interno, não vai ao cliente.";
+        ws.Cell(lin + 4, 1).Value = "O preço é o custo (com o frete, o TA e a contenção) × o fator do pricing, no nível de impostos escolhido; uso interno, não vai ao cliente.";
         ws.Cell(lin + 4, 1).Style.Font.SetItalic();
 
         ws.Column(1).Width = 18; ws.Column(2).Width = 16; ws.Column(3).Width = 38; ws.Column(4).Width = 24;

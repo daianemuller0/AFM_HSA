@@ -95,9 +95,9 @@ public partial class NovaOferta
     private decimal? CustoBaseDoItem(CommercialOfferItem it) =>
         it == _itemDemais ? null : Imp(it) ? CustoImportadoDo(it) : CustoNacionalDe(it);
 
-    /// <summary>O custo unitário (R$) do item como entra no pricing: o base, o frete dele e o TA do preço meta; null = sem custo (pendência).</summary>
+    /// <summary>O custo unitário (R$) do item como entra no pricing: o base, o frete dele, o TA e a contenção; null = sem custo (pendência).</summary>
     private decimal? CustoDoItem(CommercialOfferItem it) =>
-        CustoBaseDoItem(it) is decimal b && b > 0m ? b + FreteDo(it) + it.CustoTa : null;
+        CustoBaseDoItem(it) is decimal b && b > 0m ? b + FreteDo(it) + it.CustoTa + it.CustoContencao : null;
 
     // =====================================================================
     // Frete: o valor total da proposta diluído no custo dos itens pelo VALOR
@@ -186,9 +186,9 @@ public partial class NovaOferta
                 var ta = 0m;
                 if (CustoBaseDoItem(it) is decimal b && b > 0m)
                 {
-                    // o frete já está no custo: o TA só completa o que falta depois dele
+                    // o frete e a contenção já estão no custo: o TA só completa o que falta depois deles
                     var custoParaMeta = Cambio.ParaCusto(_o, it.PrecoMeta) / fator;
-                    ta = Math.Max(0m, Math.Ceiling((custoParaMeta - b - frete.GetValueOrDefault(it)) * 10000m) / 10000m);
+                    ta = Math.Max(0m, Math.Ceiling((custoParaMeta - b - frete.GetValueOrDefault(it) - it.CustoContencao) * 10000m) / 10000m);
                 }
                 if (Math.Abs(ta - it.CustoTa) >= 0.0001m) { it.CustoTa = ta; mudou = true; }
             }
@@ -230,6 +230,17 @@ public partial class NovaOferta
         it.CustoTa = v;
         it.TaManual = v > 0m;
         if (v > 0m) it.PrecoMeta = 0m;
+        Redesenhar(it);
+    }
+
+    /// <summary>
+    /// Contenção digitada (por unidade, na moeda do custo): entra no custo do item
+    /// como o TA. Com preço meta, o TA se ajusta para o preço continuar na meta.
+    /// Vazio ou zero = sem contenção.
+    /// </summary>
+    private void MudarContencaoDoItem(CommercialOfferItem it, ChangeEventArgs e)
+    {
+        it.CustoContencao = Numero(e) is decimal d && d > 0m ? Math.Round(d, 2) : 0m;
         Redesenhar(it);
     }
 
@@ -442,7 +453,7 @@ public partial class NovaOferta
             var nova = new ReferenciaDeCusto
             {
                 Id = it.Id, PartNumber = it.PartNumber.Trim(), Descricao = DescricaoSemPn(it), Valor = Math.Round(custo ?? 0m, 2),
-                Ta = Math.Round(it.CustoTa, 2), MoedaCusto = MoedaCusto.Codigo(), Data = data, Modelo = ModeloDoItem(it), SerialNumber = SerialDoItem(it),
+                Ta = Math.Round(it.CustoTa, 2), Contencao = Math.Round(it.CustoContencao, 2), MoedaCusto = MoedaCusto.Codigo(), Data = data, Modelo = ModeloDoItem(it), SerialNumber = SerialDoItem(it),
                 Origem = origem, PropostaId = _o.Id, Proposta = _o.OfferCode.Trim(), Revisao = PropostaWord.Ou(_o.Revisao, "0"),
                 Cliente = _o.ClientName, Usuario = _usuario,
                 Plantas = planta is not null ? PlantasDaProposta.Rotulo(planta) : todasAsPlantas,
@@ -494,7 +505,7 @@ public partial class NovaOferta
     }
 
     private static bool Igual(ReferenciaDeCusto a, ReferenciaDeCusto b) =>
-        a.Valor == b.Valor && a.Ta == b.Ta && a.PartNumber == b.PartNumber && a.Modelo == b.Modelo && a.SerialNumber == b.SerialNumber
+        a.Valor == b.Valor && a.Ta == b.Ta && a.Contencao == b.Contencao && a.PartNumber == b.PartNumber && a.Modelo == b.Modelo && a.SerialNumber == b.SerialNumber
         && a.Origem == b.Origem && a.Proposta == b.Proposta && a.Revisao == b.Revisao && a.Cliente == b.Cliente && a.Plantas == b.Plantas
         && a.Estado == b.Estado && a.Intercompany == b.Intercompany && a.Quantidade == b.Quantidade && a.PrecoUnitLiquido == b.PrecoUnitLiquido
         && a.Moeda == b.Moeda && a.Data == b.Data && a.Descricao == b.Descricao && a.BaseDoCusto == b.BaseDoCusto && a.MoedaDoCusto == b.MoedaDoCusto
@@ -713,7 +724,7 @@ public partial class NovaOferta
                 var demais = it == _itemDemais;
                 var rf = RefDoItem(it);
                 var origem = demais ? "tabela do pricing"
-                    : DeFora ? "preço de fora"
+                    : DeFora ? (it.Importado ? "preço de fora · importado" : "preço de fora")
                     : it.Importado ? (_o.ImportacaoModo == "item" ? "importado (por item)" : "importado (por total)") + (OrigemDe(it).Length > 0 ? $" · {OrigemDe(it)}" : "")
                     : it.CustoManual is > 0 ? "digitado"
                     : rf.Nacionalizado && rf.Custo is > 0 ? "Nacionalização" : "sem custo";
@@ -723,13 +734,13 @@ public partial class NovaOferta
                     demais ? 0 : PrazoDoItem(it), it.Quantity,
                     demais ? DemaisCustos(c, r) : CustoBaseDoItem(it), demais ? 0m : Math.Round(FreteDo(it), 2),
                     demais ? 0m : Math.Round(it.CustoTa, 2),
-                    it.PrecoMeta, it.UnitPrice, it.TotalPrice));
+                    it.PrecoMeta, it.UnitPrice, it.TotalPrice, demais ? 0m : Math.Round(it.CustoContencao, 2)));
             }
             var nivel = PricingDaProposta.NivelEfetivo(r, PricingDaProposta.NivelPedido(_o)).Rotulo;
             var bytes = CustoPorItemExcel.Gerar(_o, linhas, r, nivel);
             await JS.InvokeVoidAsync("appDownload", CustoPorItemExcel.NomeDoArquivo(_o), CustoPorItemExcel.TipoMime, Convert.ToBase64String(bytes));
-            var comTa = _items.Count(x => x.CustoTa > 0m);
-            _msg = $"Custo por item gerado{(comTa > 0 ? $" — {Plural(comTa, "item", "itens")} com TA, marcado(s) em amarelo" : "")}.";
+            var comTa = _items.Count(x => x.CustoTa > 0m || x.CustoContencao > 0m);
+            _msg = $"Custo por item gerado{(comTa > 0 ? $" — {Plural(comTa, "item", "itens")} com TA ou contenção, marcado(s) em amarelo" : "")}.";
         }
         catch (Exception ex) { _erro = "Não deu para gerar o custo por item: " + ex.Message; }
         finally { _gerandoExcel = false; }

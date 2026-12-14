@@ -241,6 +241,7 @@
                     <td class="nowrap">@(r.Data.Length > 0 ? Fmt.Date(r.Data) : "—")</td>
                     <td class="right nowrap">@(r.Valor > 0 ? Moedas.Dinheiro(r.MoedaDoCusto, r.Valor) : "—")</td>
                     <td class="right nowrap">@(r.Ta > 0 ? Moedas.Dinheiro(r.MoedaDoCusto, r.Ta) : "—")</td>
+                    <td class="right nowrap">@(r.Contencao > 0 ? Moedas.Dinheiro(r.MoedaDoCusto, r.Contencao) : "—")</td>
                     <td title="@Detalhe(r)">@Traco(r.Descricao)</td>
                     <td><input class="cell ref-af" value="@r.NumeroAf" placeholder="—" title="Número da AF: preenchido = vendido"
                                @onchange="e => MudarAf(r, e)" /></td>
@@ -324,6 +325,7 @@
         new("Data", r => r.Data),
         new("Custo unit.", r => r.Valor, true),
         new("TA", r => r.Ta, true),
+        new("Contenção", r => r.Contencao, true),
         new("Descrição", r => Textos.Simples(r.Descricao)),
         new("Nº AF", r => r.NumeroAf),
         new("Vendido por", r => r.VendaPor),
