@@ -172,6 +172,9 @@ internal sealed class ModoNavegador : ApplicationContext
 
     private async Task IniciarAsync(string[] args)
     {
+        // a linha da tela (a do Application.Run): a trava é dela e o pedido de saída volta para ela.
+        // A tela de abertura fecha logo depois de abrir o navegador — não serve para isso.
+        var linhaDaTela = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         try
         {
             _splash.Reportar(5, "Iniciando…");
@@ -201,6 +204,14 @@ internal sealed class ModoNavegador : ApplicationContext
                 }
                 if (!pegou)
                 {
+                    // as versões até 10/12 não atendiam o pedido de saída: encerra o processo da
+                    // anterior (o mesmo executável que ela gravou em servidor.txt) e assume
+                    _splash.Reportar(15, "Encerrando a versão anterior…");
+                    EncerrarProcesso(exe);
+                    pegou = PegarTrava(TimeSpan.FromSeconds(5));
+                }
+                if (!pegou)
+                {
                     if (url is not null) AbrirNoNavegador(url);
                     Sair();
                     return;
@@ -211,7 +222,7 @@ internal sealed class ModoNavegador : ApplicationContext
             _ = Task.Run(() =>
             {
                 try { _pedidoDeSaida.WaitOne(); } catch { return; }
-                _splash.BeginInvoke(async () => await EncerrarAsync());
+                linhaDaTela.Post(async _ => await EncerrarAsync(), null);
             });
 
             _splash.Reportar(20, "Subindo o servidor interno…");
@@ -246,6 +257,28 @@ internal sealed class ModoNavegador : ApplicationContext
                 "AFM HSA", MessageBoxButtons.OK, MessageBoxIcon.Error);
             await EncerrarAsync();
         }
+    }
+
+    /// <summary>Encerra o processo de outra versão do AFM HSA pelo caminho do executável dela.</summary>
+    private static void EncerrarProcesso(string? exe)
+    {
+        if (string.IsNullOrWhiteSpace(exe) || string.Equals(exe, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+            {
+                try
+                {
+                    if (p.Id == Environment.ProcessId) continue;
+                    if (!string.Equals(p.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase)) continue;
+                    p.Kill(entireProcessTree: true);
+                    p.WaitForExit(5000);
+                }
+                catch { /* sem permissão ou já saiu */ }
+                finally { p.Dispose(); }
+            }
+        }
+        catch { }
     }
 
     private bool PegarTrava(TimeSpan espera)
