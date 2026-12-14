@@ -128,6 +128,7 @@ public sealed class FormAtualizacao : Form
             {
                 // Sem acesso à rede: abre a última versão já instalada na máquina.
                 var ultima = Directory.GetDirectories(raizLocal, "v*")
+                    .Where(d => !d.EndsWith(".apagar", StringComparison.OrdinalIgnoreCase))
                     .OrderByDescending(d => d, StringComparer.OrdinalIgnoreCase)
                     .FirstOrDefault(d => File.Exists(Path.Combine(d, ExeDoApp)));
                 if (ultima is null)
@@ -238,11 +239,24 @@ public sealed class FormAtualizacao : Form
         try
         {
             var antigas = Directory.GetDirectories(raizLocal, "v*")
+                .Where(d => !d.EndsWith(".apagar", StringComparison.OrdinalIgnoreCase))
                 .Where(d => !d.EndsWith(versaoAtual, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(d => d, StringComparer.OrdinalIgnoreCase)
                 .Skip(1);   // deixa a anterior como reserva
             foreach (var d in antigas)
-                Directory.Delete(d, recursive: true);
+            {
+                // Primeiro renomeia a pasta: o Windows não deixa renomear a pasta de uma
+                // versão que ainda está aberta (as .dll dela estão em uso). Assim a versão
+                // aberta fica inteira — apagar direto removia o wwwroot (as telas sem o
+                // visual) e parava nas .dll travadas.
+                var lixo = d + ".apagar";
+                try { Directory.Move(d, lixo); }
+                catch { continue; }   // em uso: fica para a próxima abertura
+                try { Directory.Delete(lixo, recursive: true); } catch { /* sobra: a próxima limpeza tenta de novo */ }
+            }
+            // sobras de limpezas que não terminaram
+            foreach (var d in Directory.GetDirectories(raizLocal, "*.apagar"))
+                try { Directory.Delete(d, recursive: true); } catch { }
         }
         catch { /* limpeza é melhor esforço — versões antigas não atrapalham */ }
     }
