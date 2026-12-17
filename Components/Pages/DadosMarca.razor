@@ -268,7 +268,7 @@ else if (_tab == "import")
                 @if (PlantasSemLocal(pl) is { Count: > 0 } semLocal)
                 {
                     <div class="alert-warn ib-aviso-local">
-                        📍 <strong>@semLocal.Count planta(s)</strong> sem localização pela Cidade e UF. Elas entram assim mesmo; depois indique onde ficam em
+                        📍 <strong>@semLocal.Count planta(s)</strong> sem endereço e sem localização pela Cidade e UF. Elas entram assim mesmo; depois indique onde ficam em
                         <a href="/clientes?aba=mapa">Clientes e Unidades → Mapa</a> (a lista fica ao lado do mapa).
                     </div>
                 }
@@ -511,7 +511,7 @@ else
 
     private string Colunas(string tipo) => tipo switch
     {
-        "base" => string.Join(", ", ImportacaoDaBase.Colunas) + " (nenhuma é obrigatória; a localização no mapa vem da Cidade e UF)",
+        "base" => string.Join(", ", ImportacaoDaBase.Colunas) + " (nenhuma é obrigatória; o mapa procura pelo Endereço; se não achar, pela Cidade, depois o Estado e por fim o País)",
         "historico" => "data_venda, numero_de_venda, equipamento, serial_number, tag, partnumber, quantidade, valor_unitario, valor_total, prazo_de_entrega, observacao, importacao, unidade, vendedor",
         "vendedores" => "nome, email, telefone, cargo, regiao, segmento, perfil",
         "construtivos" => "cliente, modelo_do_equipamento, tipo_do_equipamento, item, peso_kg, dimensoes, material, parte_do_equipamento, modelo_do_item",

@@ -117,6 +117,7 @@ public static class BackendHost
         builder.Services.AddScoped<ReferenciaVentiladorRepository>();
         builder.Services.AddScoped<VendasMensaisRepository>();
         builder.Services.AddScoped<PosicaoDaPlantaRepository>();
+        builder.Services.AddScoped<GeocodigoRepository>();
         builder.Services.AddScoped<CotacaoIntercompanyRepository>();
         builder.Services.AddScoped<ListasCompartilhadasRepository>();
         // o Outlook só abre direto quando o sistema roda no computador de quem usa (localhost)

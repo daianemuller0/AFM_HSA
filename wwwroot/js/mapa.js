@@ -2,6 +2,9 @@
 // tudo servido pelo próprio sistema (wwwroot/lib/leaflet); só os ladrilhos do
 // mapa vêm da internet (OpenStreetMap). O C# manda os pontos já com a cor; o
 // mapa avisa o C# quando alguém marca ou arrasta uma planta.
+// A procura de endereços usa o Nominatim (OpenStreetMap): uma por segundo, como
+// pede a política de uso dele; a resposta fica guardada no sistema (não repete).
+// Só vão endereço, cidade, estado e país — nunca o nome do cliente.
 window.appMapa = (() => {
     const mapas = {};
 
@@ -11,7 +14,7 @@ window.appMapa = (() => {
     function icone(p) {
         // tamanho pela base instalada (raiz, para uma planta grande não cobrir o mapa)
         const t = Math.round(Math.max(16, Math.min(40, 14 + Math.sqrt(p.equipamentos || 0) * 4)));
-        const aprox = p.origem === 'estado' ? ' aprox' : '';
+        const aprox = p.origem === 'estado' || p.origem === 'pais' ? ' aprox' : '';
         const manual = p.origem === 'manual' ? ' manual' : '';
         return L.divIcon({
             className: 'mapa-pino' + aprox + manual,
@@ -22,11 +25,14 @@ window.appMapa = (() => {
 
     function popup(p) {
         const origem = p.origem === 'manual' ? 'posição marcada no mapa'
-            : p.origem === 'estado' ? 'aproximada: centro do estado — arraste ou marque no mapa' : 'pela cidade';
+            : p.origem === 'endereco' ? 'pelo endereço'
+            : p.origem === 'estado' ? 'aproximada: centro do estado — arraste ou marque no mapa'
+            : p.origem === 'pais' ? 'aproximada: centro do país — arraste ou marque no mapa' : 'pela cidade';
         return `<div class="mapa-pop">
             <div class="mapa-pop-titulo">${esc(p.nome)}</div>
             <div class="mapa-pop-cliente">${esc(p.empresa)}</div>
-            <div class="mapa-pop-linha">${esc(p.cidade)}${p.uf ? ' · ' + esc(p.uf) : ''}</div>
+            ${p.endereco ? `<div class="mapa-pop-linha">${esc(p.endereco)}</div>` : ''}
+            <div class="mapa-pop-linha">${esc(p.cidade)}${p.uf ? ' · ' + esc(p.uf) : ''}${p.pais ? ' · ' + esc(p.pais) : ''}</div>
             <table>
               <tr><td>Segmento</td><td>${esc(p.segmento || '—')}</td></tr>
               <tr><td>Vendedor</td><td>${esc(p.vendedor || '—')}</td></tr>
@@ -124,10 +130,60 @@ window.appMapa = (() => {
         Object.values(m.marcadores).forEach(mk => ligado ? mk.dragging?.enable() : mk.dragging?.disable());
     }
 
+    // ---- procura de endereços (uma fila para a página toda) ----
+    const fila = [];
+    const naFila = new Set();
+    let rodando = false;
+    const espera = (ms) => new Promise(r => setTimeout(r, ms));
+
+    function procurar(elId, lista) {
+        for (const c of lista) {
+            if (naFila.has(c.chave)) continue;
+            naFila.add(c.chave);
+            fila.push({ elId, ...c });
+        }
+        if (!rodando) rodar();
+    }
+
+    async function buscar(texto) {
+        const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=pt-BR&q=' + encodeURIComponent(texto);
+        const r = await fetch(url, { headers: { 'Accept': 'application/json' } });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json();
+        return j && j.length ? { lat: parseFloat(j[0].lat), lon: parseFloat(j[0].lon), nome: j[0].display_name || '' } : null;
+    }
+
+    async function rodar() {
+        rodando = true;
+        try {
+            while (fila.length) {
+                const c = fila[0];
+                const m = mapas[c.elId];
+                if (!m) { fila.shift(); naFila.delete(c.chave); continue; }
+                let achou = null;
+                try {
+                    for (const t of c.textos) {
+                        achou = await buscar(t);
+                        await espera(1100);
+                        if (achou) break;
+                    }
+                } catch (e) {
+                    // sem internet ou o serviço recusou: para e tenta na próxima vez que o mapa abrir
+                    const restantes = fila.length;
+                    fila.length = 0; naFila.clear();
+                    try { await m.dotnet.invokeMethodAsync('ProcuraInterrompida', restantes); } catch { }
+                    return;
+                }
+                fila.shift(); naFila.delete(c.chave);
+                try { await m.dotnet.invokeMethodAsync('Procurado', c.chave, achou ? achou.lat : null, achou ? achou.lon : null, achou ? achou.nome : ''); } catch { }
+            }
+        } finally { rodando = false; }
+    }
+
     function destruir(elId) {
         const m = mapas[elId];
         if (m) { m.mapa.remove(); delete mapas[elId]; }
     }
 
-    return { criar, pontos, ajustar, focar, marcar, arrastar, destruir };
+    return { criar, pontos, ajustar, focar, marcar, arrastar, destruir, procurar };
 })();

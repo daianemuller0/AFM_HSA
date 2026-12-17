@@ -5,6 +5,7 @@
 @inject AuthenticationStateProvider Auth
 @inject ClientUnitRepository Unidades
 @inject InstalledBaseRepository BaseInstalada
+@inject GeocodigoRepository Geocodigos
 
 <div class="mapa-wrap">
     <div class="mapa-area">
@@ -49,13 +50,17 @@
         @{
             // as plantas que o mapa não acha pela Cidade e UF: todas, para indicar no mapa
             var semPosicao = Visiveis.Where(p => p.Lat is null).OrderBy(p => p.Empresa).ThenBy(p => p.Nome).ToList();
-            var noEstado = Visiveis.Where(p => p.Origem == MapaDasPlantas.Estado).OrderBy(p => p.Empresa).ThenBy(p => p.Nome).ToList();
+            var noEstado = Visiveis.Where(p => MapaDasPlantas.Aproximada(p.Origem)).OrderBy(p => p.Empresa).ThenBy(p => p.Nome).ToList();
+        }
+        @if (_procurando > 0)
+        {
+            <div class="mapa-procurando">🔎 Procurando @_procurando endereço(s) no mapa… as plantas vão para o lugar certo conforme forem encontradas.</div>
         }
         @if (semPosicao.Count + noEstado.Count > 0)
         {
             <div class="mapa-sem">
                 <div class="mapa-sem-cab">📍 Ajuste o endereço (@(semPosicao.Count + noEstado.Count))</div>
-                <div class="nota">Clique na planta, corrija a cidade e a UF até o mapa encontrar e salve.</div>
+                <div class="nota">Clique na planta e corrija o endereço, a cidade, a UF ou o país até o mapa encontrar e salve.</div>
                 @if (semPosicao.Count > 0)
                 {
                     <div class="pend-etapa">Sem localização (@semPosicao.Count) — não aparecem no mapa</div>
@@ -63,7 +68,7 @@
                 }
                 @if (noEstado.Count > 0)
                 {
-                    <div class="pend-etapa">Cidade não encontrada (@noEstado.Count) — no centro do estado</div>
+                    <div class="pend-etapa">Endereço e cidade não encontrados (@noEstado.Count) — no centro do estado ou do país</div>
                     @foreach (var p in noEstado) { @ItemSemLocal(p) }
                 }
             </div>
@@ -73,11 +78,11 @@
             {
                 <div class="mapa-item clicavel" @onclick="() => Focar(p.Id)">
                     <span class="bola" style="background:@p.Cor"></span>
-                    <span class="mapa-item-txt"><strong>@p.Nome</strong><small>@p.Empresa · @p.Cidade @p.Uf</small></span>
+                    <span class="mapa-item-txt"><strong>@p.Nome</strong><small>@p.Empresa · @p.Cidade @p.Uf@(p.Origem == MapaDasPlantas.Endereco ? " · pelo endereço" : "")</small></span>
                     <span class="mapa-item-num" title="equipamentos · oportunidades">@p.Equipamentos · @p.Oportunidades</span>
                     @if (p.Origem == MapaDasPlantas.Manual)
                     {
-                        <button class="btn-link" title="Voltar para a posição da cidade" @onclick:stopPropagation="true" @onclick="() => VoltarACidade(p.Id)">↺</button>
+                        <button class="btn-link" title="Voltar para a posição do endereço / cidade" @onclick:stopPropagation="true" @onclick="() => VoltarACidade(p.Id)">↺</button>
                     }
                 </div>
             }
@@ -95,7 +100,8 @@
 
     private sealed class NoMapa
     {
-        public string Id = "", Nome = "", Empresa = "", Cidade = "", Uf = "", Segmento = "", Vendedor = "", Cor = "#64748b", Grupo = "", Origem = "";
+        public string Id = "", Nome = "", Empresa = "", Cidade = "", Uf = "", Segmento = "", Vendedor = "", Cor = "#64748b", Grupo = "", Origem = "",
+            Endereco = "", Pais = "";
         public int Equipamentos, Oportunidades;
         public decimal Valor;
         public double? Lat, Lon;
@@ -109,6 +115,10 @@
     private readonly HashSet<string> _ocultas = new();
     private List<NoMapa> _todos = new();
     private Dictionary<string, PosicaoDaPlanta> _manuais = new();
+    private Dictionary<string, Geocodigo> _achados = new();
+    /// <summary>Procuras no mapa ainda na fila do navegador.</summary>
+    private int _procurando;
+    private readonly HashSet<string> _enviadas = new();
 
     // cores que se distinguem bem entre si (e dos ladrilhos do mapa)
     private static readonly string[] Paleta =
@@ -118,6 +128,7 @@
     {
         _usuario = (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name ?? "";
         _manuais = Posicoes.Todas();
+        _achados = Geocodigos.Todos();
     }
 
     protected override void OnParametersSet()
@@ -131,12 +142,13 @@
         _todos = Plantas.Select(u =>
         {
             var d = Dados(u);
-            var pos = MapaDasPlantas.Localizar(u, _manuais);
+            var pos = MapaDasPlantas.Localizar(u, _manuais, _achados);
             return new NoMapa
             {
                 Id = d.Id, Nome = d.Nome, Empresa = d.Empresa, Cidade = d.Cidade, Uf = d.Uf, Segmento = d.Segmento, Vendedor = d.Vendedor,
                 Equipamentos = d.Equipamentos, Oportunidades = d.Oportunidades, Valor = d.Valor,
                 Lat = pos?.Lat, Lon = pos?.Lon, Origem = pos?.Origem ?? "",
+                Endereco = u.Endereco, Pais = u.Pais,
             };
         }).ToList();
         Colorir();
@@ -214,13 +226,47 @@
             {
                 id = p.Id, nome = p.Nome, empresa = p.Empresa, cidade = p.Cidade, uf = p.Uf, segmento = p.Segmento, vendedor = p.Vendedor,
                 equipamentos = p.Equipamentos, oportunidades = p.Oportunidades, valor = p.Valor, lat = p.Lat, lon = p.Lon, cor = p.Cor, origem = p.Origem,
+                endereco = p.Endereco, pais = p.Pais,
             }));
+            await ProcurarPendentes();
         }
+    }
+
+    /// <summary>Manda para o navegador as procuras que faltam (endereço; fora do Brasil, cidade, estado e país).</summary>
+    private async Task ProcurarPendentes()
+    {
+        var novas = Plantas.SelectMany(u => MapaDasPlantas.Pendentes(u, _manuais, _achados))
+            .Where(c => _enviadas.Add(c.Chave)).DistinctBy(c => c.Chave)
+            .Select(c => new { chave = c.Chave, textos = c.Textos }).ToList();
+        if (novas.Count == 0) return;
+        _procurando += novas.Count;
+        await JS.InvokeVoidAsync("appMapa.procurar", _elId, novas);
+        StateHasChanged();
+    }
+
+    /// <summary>A resposta de uma procura: fica guardada e a planta vai para o lugar.</summary>
+    [JSInvokable]
+    public async Task Procurado(string chave, double? lat, double? lon, string texto)
+    {
+        _achados[chave] = Geocodigos.Gravar(chave, lat, lon, texto ?? "");
+        _procurando = Math.Max(0, _procurando - 1);
+        Montar();
+        _sujo = true;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>O navegador não conseguiu procurar (sem internet ou o serviço recusou): tenta de novo na próxima vez.</summary>
+    [JSInvokable]
+    public Task ProcuraInterrompida(int restantes)
+    {
+        _procurando = 0;
+        _enviadas.Clear();
+        return InvokeAsync(StateHasChanged);
     }
 
     // ---- ajuste do endereço das plantas que o mapa não acha ----
     private string? _ajustando;
-    private string _ajCidade = "", _ajUf = "";
+    private string _ajCidade = "", _ajUf = "", _ajEndereco = "", _ajPais = "";
     private string? _ajMsg;
 
     private RenderFragment ItemSemLocal(NoMapa p) => __builder =>
@@ -233,21 +279,36 @@
         </div>
         @if (aberto)
         {
-            var achou = MapaDasPlantas.CidadeConhecida(_ajCidade, _ajUf);
+            var brasil = MapaDasPlantas.EhBrasil(_ajPais);
+            var achou = brasil && MapaDasPlantas.CidadeConhecida(_ajCidade, _ajUf);
             var ufOk = MapaDasPlantas.Ufs.Contains(_ajUf.Trim().ToUpperInvariant());
             <div class="mapa-ajuste">
+                <label class="mapa-ajuste-end">Endereço
+                    <input class="cell" value="@_ajEndereco" placeholder="rua, número, bairro (o mapa procura primeiro por ele)" @oninput="e => _ajEndereco = e.Value?.ToString() ?? string.Empty" />
+                </label>
                 <div class="mapa-ajuste-campos">
                     <label>Cidade
                         <input class="cell" list="@($"dl-aj-{_elId}")" value="@_ajCidade" placeholder="cidade" @oninput="e => _ajCidade = e.Value?.ToString() ?? string.Empty" />
                     </label>
                     <label class="mapa-ajuste-uf">UF
-                        <input class="cell" value="@_ajUf" maxlength="2" placeholder="UF" @oninput="e => _ajUf = (e.Value?.ToString() ?? string.Empty).ToUpperInvariant()" />
+                        <input class="cell" value="@_ajUf" maxlength="@(brasil ? 2 : 60)" placeholder="@(brasil ? "UF" : "estado")" @oninput="e => _ajUf = brasil ? (e.Value?.ToString() ?? string.Empty).ToUpperInvariant() : e.Value?.ToString() ?? string.Empty" />
+                    </label>
+                    <label class="mapa-ajuste-pais">País
+                        <input class="cell" value="@_ajPais" placeholder="Brasil" @oninput="e => _ajPais = e.Value?.ToString() ?? string.Empty" />
                     </label>
                 </div>
                 <datalist id="@($"dl-aj-{_elId}")">
                     @foreach (var c in MapaDasPlantas.CidadesDa(_ajUf)) { <option value="@c"></option> }
                 </datalist>
-                @if (achou)
+                @if (_ajEndereco.Trim().Length > 0)
+                {
+                    <div class="mapa-ajuste-ok">Ao salvar, o mapa procura pelo endereço; se não achar, fica na cidade@(brasil ? "" : ", no estado ou no país").</div>
+                }
+                else if (!brasil)
+                {
+                    <div class="mapa-ajuste-ok">Fora do Brasil: ao salvar, o mapa procura a cidade; se não achar, o estado e por fim o país.</div>
+                }
+                else if (achou)
                 {
                     <div class="mapa-ajuste-ok">✓ Encontrada no mapa: @_ajCidade.Trim()/@_ajUf.Trim().ToUpperInvariant()</div>
                 }
@@ -257,11 +318,11 @@
                 }
                 else
                 {
-                    <div class="mapa-ajuste-nao">✕ Não encontrada — informe uma cidade e a UF do Brasil.</div>
+                    <div class="mapa-ajuste-nao">✕ Não encontrada — informe o endereço, ou a cidade e a UF (ou o país, fora do Brasil).</div>
                 }
                 @if (_ajMsg is not null) { <div class="alert-error" style="margin:0">@_ajMsg</div> }
                 <div class="mapa-ajuste-acoes">
-                    <button class="btn-link" title="Para plantas fora do Brasil: clique depois no ponto do mapa" @onclick="() => Marcar(p.Id)">ou marcar no mapa</button>
+                    <button class="btn-link" title="Clique depois no ponto do mapa" @onclick="() => Marcar(p.Id)">ou marcar no mapa</button>
                     <span style="flex:1"></span>
                     <button class="btn-ghost" @onclick="() => _ajustando = null">Cancelar</button>
                     <button class="btn-primary" @onclick="() => SalvarAjuste(p.Id)">Salvar endereço</button>
@@ -276,26 +337,36 @@
         _ajustando = p.Id;
         _ajCidade = p.Cidade;
         _ajUf = p.Uf;
+        _ajEndereco = p.Endereco;
+        _ajPais = p.Pais;
         _ajMsg = null;
     }
 
-    /// <summary>Grava a cidade e a UF na planta (e nos equipamentos dela); o mapa recalcula a posição.</summary>
+    /// <summary>Grava o endereço, a cidade, a UF e o país na planta (e nos equipamentos dela); o mapa recalcula a posição.</summary>
     private void SalvarAjuste(string id)
     {
         _ajMsg = null;
         var u = Plantas.FirstOrDefault(x => x.Id == id);
         if (u is null) return;
+        var endereco = _ajEndereco.Trim();
+        var pais = _ajPais.Trim();
         var cidade = _ajCidade.Trim();
-        var uf = _ajUf.Trim().ToUpperInvariant();
-        if (cidade.Length == 0 && uf.Length == 0) { _ajMsg = "Informe a cidade e a UF."; return; }
+        var uf = MapaDasPlantas.EhBrasil(pais) ? _ajUf.Trim().ToUpperInvariant() : _ajUf.Trim();
+        if (endereco.Length == 0 && cidade.Length == 0 && uf.Length == 0 && pais.Length == 0) { _ajMsg = "Informe o endereço, ou a cidade e a UF."; return; }
+        u.Endereco = endereco;
+        u.Pais = pais;
         u.Cidade = cidade;
         u.Estado = uf;
         Unidades.Save(u);
         foreach (var b in BaseInstalada.All().Where(b => b.ClientUnitId == id))
         {
             b.City = cidade; b.State = uf;
+            if (pais.Length > 0) b.Country = pais;
             BaseInstalada.Save(b);
         }
+        // uma procura que não achou é esquecida: com o endereço corrigido, procura de novo
+        foreach (var c in MapaDasPlantas.Consultas(u))
+            if (_achados.TryGetValue(c.Chave, out var g) && !g.Achou) { Geocodigos.Apagar(c.Chave); _achados.Remove(c.Chave); _enviadas.Remove(c.Chave); }
         _ajustando = null;
         Montar();
         _sujo = true;

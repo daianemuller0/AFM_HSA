@@ -2140,3 +2140,6 @@ tr.td-editando td { background: #f0f7ff; }
 #f-cliente .planta-escolhida { display: block; border-radius: 10px; padding: 3px 4px 3px 10px; line-height: 1.45; margin-top: 4px; }
 #f-cliente .planta-escolhida .btn-link { float: right; }
 #f-cliente .btn-outra-planta { align-self: flex-start; text-align: left; font-size: 12.5px; padding: 2px 0; }
+.mapa-procurando { font-size: 12px; color: #1e4d8c; background: #eef4fd; border: 1px solid #c7dbf5; border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
+.mapa-ajuste-end { display: flex; flex-direction: column; gap: 2px; font-size: 12px; margin-bottom: 6px; }
+.mapa-ajuste-campos label.mapa-ajuste-pais { flex: 0 0 96px; }

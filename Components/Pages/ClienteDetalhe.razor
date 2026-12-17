@@ -24,7 +24,11 @@ else
 {
     <div class="page-head">
         <div><h1>@NomeCliente(_u.CompanyId)</h1>
-            <p class="subtitle">@_u.NomeUnidade · @_u.Cidade/@_u.Estado · @_u.Segmento@(string.IsNullOrWhiteSpace(_u.Cnpj) ? "" : $" · CNPJ {_u.Cnpj}")@(string.IsNullOrWhiteSpace(_u.AccountId) ? "" : $" · Accountid {_u.AccountId}")</p></div>
+            <p class="subtitle">@_u.NomeUnidade · @_u.Cidade/@_u.Estado · @_u.Segmento@(string.IsNullOrWhiteSpace(_u.Cnpj) ? "" : $" · CNPJ {_u.Cnpj}")@(string.IsNullOrWhiteSpace(_u.AccountId) ? "" : $" · Accountid {_u.AccountId}")</p>
+            @if (!string.IsNullOrWhiteSpace(_u.Endereco) || (!string.IsNullOrWhiteSpace(_u.Pais) && !MapaDasPlantas.EhBrasil(_u.Pais)))
+            {
+                <p class="subtitle">📍 @string.Join(" · ", new[] { _u.Endereco, MapaDasPlantas.EhBrasil(_u.Pais) ? "" : _u.Pais }.Where(x => !string.IsNullOrWhiteSpace(x)))</p>
+            }</div>
         <div class="page-actions">
             @if (!_editPlanta)
             {
@@ -60,11 +64,17 @@ else
                     <input class="cell" placeholder="00.000.000/0000-00" maxlength="18"
                            @bind="_pu.Cnpj" @bind:after="FormatarCnpj" />
                 </label>
+                <label>Endereço
+                    <input class="cell" placeholder="rua, número, bairro (o mapa procura por ele)" @bind="_pu.Endereco" />
+                </label>
                 <label>Cidade
                     <input class="cell" @bind="_pu.Cidade" />
                 </label>
-                <label>UF
-                    <input class="cell" maxlength="2" @bind="_pu.Estado" />
+                <label>UF / estado
+                    <input class="cell" maxlength="60" @bind="_pu.Estado" />
+                </label>
+                <label>País
+                    <input class="cell" placeholder="Brasil" @bind="_pu.Pais" />
                 </label>
                 <label>Segmento *
                     <select class="cell" @bind="_pu.Segmento" @bind:after="SegmentoPlantaMudou">
@@ -747,6 +757,7 @@ else
             Id = _u.Id, CompanyId = _u.CompanyId, NomeUnidade = _u.NomeUnidade, Cnpj = _u.Cnpj,
             Cidade = _u.Cidade, Estado = _u.Estado, Segmento = _u.Segmento,
             Regiao = _u.Regiao, VendedorId = _u.VendedorId,
+            AccountId = _u.AccountId, Endereco = _u.Endereco, Pais = _u.Pais,
         };
     }
 
@@ -785,7 +796,9 @@ else
         _pu.NomeUnidade = _pu.NomeUnidade.Trim();
         _pu.Cnpj = Cnpj.Formatar(_pu.Cnpj);
         _pu.Cidade = (_pu.Cidade ?? "").Trim();
-        _pu.Estado = (_pu.Estado ?? "").Trim().ToUpperInvariant();
+        _pu.Estado = MapaDasPlantas.EhBrasil(_pu.Pais) ? (_pu.Estado ?? "").Trim().ToUpperInvariant() : (_pu.Estado ?? "").Trim();
+        _pu.Endereco = (_pu.Endereco ?? "").Trim();
+        _pu.Pais = (_pu.Pais ?? "").Trim();
         _pu.Regiao = (_pu.Regiao ?? "").Trim();
         Units.Save(_pu);
 

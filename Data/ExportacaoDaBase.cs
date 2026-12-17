@@ -60,13 +60,13 @@ public sealed class ExportacaoDaBase
                 // o código do equipamento: o da base; sem ele, o id do registro (importar de volta acha o mesmo)
                 Ou(b.IdEquipamento, b.Id),
                 Ou(b.Industry, u?.Segmento), Cliente(u, b), Ou(u?.NomeUnidade, b.PlantName, b.SiteUnit),
-                Ou(u?.Cidade, b.City), Ou(u?.Estado, b.State), b.Country,
+                Ou(u?.Cidade, b.City), Ou(u?.Estado, b.State), Ou(b.Country, u?.Pais),
                 Ou(b.ProductType, e?.Tipo), Ou(b.Brand, e?.Fabricante), Ou(e?.Modelo, b.ModelFamily),
                 b.RefNo, b.SerialNo, b.Tag,
                 Ou(b.InstallYear, b.AnoInstalacao > 0 ? b.AnoInstalacao.ToString(CultureInfo.InvariantCulture) : ""),
                 Ou(b.OperatingStatus, parado ? "Parado" : "Em operação"),
                 b.StatusFonte, Ou(b.ApplicationType, e?.Aplicacao), b.DetalheAplicacao, b.AplicacaoFonte, b.Fontes,
-                b.IdAfmHsa, b.CodigoInterno,
+                b.IdAfmHsa, b.CodigoInterno, u?.Endereco ?? "",
             });
         }
         // as plantas sem equipamento também saem (só os dados da planta)
@@ -75,7 +75,7 @@ public sealed class ExportacaoDaBase
         {
             var l = new string[ImportacaoDaBase.Colunas.Length];
             Array.Fill(l, "");
-            l[0] = u.AccountId; l[2] = u.Segmento; l[3] = Cliente(u, null); l[4] = u.NomeUnidade; l[5] = u.Cidade; l[6] = u.Estado;
+            l[0] = u.AccountId; l[2] = u.Segmento; l[3] = Cliente(u, null); l[4] = u.NomeUnidade; l[5] = u.Cidade; l[6] = u.Estado; l[7] = u.Pais; l[^1] = u.Endereco;
             linhas.Add(l);
         }
 

@@ -29,6 +29,10 @@ public class ClientUnit
     public string VendedorId { get; set; } = "";
     /// <summary>Accountid da base: o código que identifica a planta (o nome pode mudar; o código fica).</summary>
     public string AccountId { get; set; } = "";
+    /// <summary>Endereço da planta (rua, número, bairro…): o mapa procura primeiro por ele.</summary>
+    public string Endereco { get; set; } = "";
+    /// <summary>País da planta (vazio = Brasil).</summary>
+    public string Pais { get; set; } = "";
 }
 
 // salespeople

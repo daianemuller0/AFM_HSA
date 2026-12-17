@@ -123,11 +123,17 @@ else
                 <input class="cell" placeholder="00.000.000/0000-00" maxlength="18"
                        @bind="_u.Cnpj" @bind:after="FormatarCnpj" />
             </label>
+            <label>Endereço
+                <input class="cell" placeholder="rua, número, bairro (o mapa procura por ele)" @bind="_u.Endereco" />
+            </label>
             <label>Cidade
                 <input class="cell" @bind="_u.Cidade" />
             </label>
-            <label>UF
-                <input class="cell" maxlength="2" placeholder="MG" @bind="_u.Estado" />
+            <label>UF / estado
+                <input class="cell" maxlength="60" placeholder="MG" @bind="_u.Estado" />
+            </label>
+            <label>País
+                <input class="cell" placeholder="Brasil" @bind="_u.Pais" />
             </label>
             <label>Segmento *
                 <select class="cell" @bind="_u.Segmento" @bind:after="SegmentoMudou">
@@ -454,6 +460,8 @@ else
             Cnpj = "",   // cada planta tem o seu — copiar criaria CNPJ repetido
             Cidade = origem.Cidade,
             Estado = origem.Estado,
+            Endereco = origem.Endereco,
+            Pais = origem.Pais,
             Segmento = origem.Segmento,
             Regiao = origem.Regiao,
             VendedorId = origem.VendedorId,
@@ -510,7 +518,9 @@ else
             NomeUnidade = _u.NomeUnidade.Trim(),
             Cnpj = Cnpj.Formatar(_u.Cnpj),
             Cidade = (_u.Cidade ?? "").Trim(),
-            Estado = (_u.Estado ?? "").Trim().ToUpperInvariant(),
+            Estado = MapaDasPlantas.EhBrasil(_u.Pais) ? (_u.Estado ?? "").Trim().ToUpperInvariant() : (_u.Estado ?? "").Trim(),
+            Endereco = (_u.Endereco ?? "").Trim(),
+            Pais = (_u.Pais ?? "").Trim(),
             Segmento = (_u.Segmento ?? "").Trim(),
             Regiao = (_u.Regiao ?? "").Trim(),
             VendedorId = _u.VendedorId ?? "",

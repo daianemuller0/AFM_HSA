@@ -8,7 +8,7 @@ namespace AfmHsa.Data;
 /// equipamentos): Accountid, ID equipamento, Segmento, Cliente, Site, Cidade, UF, País, Tipo, Fabricante,
 /// Modelo, Nº referência, Nº de série, Tag / item, Ano, Situação (campo),
 /// Status (fonte), Aplicação, Detalhe da aplicação, Aplicação na fonte,
-/// Fontes, ID AFM_HSA e Código interno.
+/// Fontes, ID AFM_HSA, Código interno e Endereço (a última).
 ///
 /// O Accountid é o código da planta: as linhas com o mesmo Accountid são a
 /// mesma planta, e reimportar com outro nome atualiza a planta (o código fica
@@ -23,7 +23,8 @@ namespace AfmHsa.Data;
 /// mesma cidade com outro nome de site aparece em "possíveis repetidas" e, por
 /// padrão, junta na planta que já existe (dá para marcar que é outra planta).
 /// Equipamentos repetidos (mesmo ID AFM_HSA, ou mesma planta com o mesmo nº de
-/// série ou tag) entram uma vez só. A localização no mapa vem da Cidade e UF.
+/// série ou tag) entram uma vez só. A localização no mapa vem do Endereço;
+/// sem ele (ou não encontrado), da Cidade; depois do Estado; por fim do País.
 /// </summary>
 public static class ImportacaoDaBase
 {
@@ -31,7 +32,7 @@ public static class ImportacaoDaBase
     {
         "Accountid", "ID equipamento", "Segmento", "Cliente", "Site", "Cidade", "UF", "País", "Tipo", "Fabricante", "Modelo", "Nº referência",
         "Nº de série", "Tag / item", "Ano", "Situação (campo)", "Status (fonte)", "Aplicação", "Detalhe da aplicação",
-        "Aplicação na fonte", "Fontes", "ID AFM_HSA", "Código interno",
+        "Aplicação na fonte", "Fontes", "ID AFM_HSA", "Código interno", "Endereço",
     };
 
     /// <summary>As colunas que identificam a planta: nenhuma é obrigatória, mas a linha sem alguma fica listada como incompleta.</summary>
@@ -44,7 +45,8 @@ public static class ImportacaoDaBase
         public string Cliente => this["Cliente"];
         public string Site => this["Site"];
         public string Cidade => this["Cidade"];
-        public string Uf => this["UF"].Trim().ToUpperInvariant();
+        /// <summary>A sigla do estado em maiúsculas ("sp" → "SP"); fora do Brasil, o nome como veio ("Antofagasta").</summary>
+        public string Uf => this["UF"].Trim() is { Length: <= 3 } s ? s.ToUpperInvariant() : this["UF"].Trim();
         public string AccountId => this["Accountid"];
         public string IdEquipamento => this["ID equipamento"];
     }
@@ -53,7 +55,7 @@ public static class ImportacaoDaBase
     public sealed class Planta
     {
         public string Chave = "";
-        public string Cliente = "", Site = "", Cidade = "", Uf = "", Pais = "", Segmento = "", AccountId = "";
+        public string Cliente = "", Site = "", Cidade = "", Uf = "", Pais = "", Segmento = "", AccountId = "", Endereco = "";
         /// <summary>A planta já cadastrada no sistema; vazio = nova.</summary>
         public string UnidadeId = "";
         public string UnidadeExistente = "";
@@ -62,7 +64,8 @@ public static class ImportacaoDaBase
         /// <summary>A planta já tem a posição marcada à mão no mapa (não precisa confirmar).</summary>
         public bool PosicaoManual;
         /// <summary>O mapa precisa que a pessoa confirme a localização (cidade/UF não encontradas).</summary>
-        public bool PedeLocalizacao => !CidadeConhecida && !PosicaoManual;
+        /// <summary>Com endereço, o mapa procura por ele (e depois cidade, estado, país): não precisa confirmar aqui.</summary>
+        public bool PedeLocalizacao => !CidadeConhecida && !PosicaoManual && Endereco.Length == 0 && MapaDasPlantas.EhBrasil(Pais);
         public string Rotulo => string.Join(" — ", new[] { Cliente, Site }.Where(x => x.Length > 0)) is { Length: > 0 } r ? r : "(sem cliente)";
         /// <summary>A planta já cadastrada com que esta (parecida) deve juntar; vazio = nenhuma.</summary>
         public string UnidadeProvavel = "";
@@ -126,6 +129,8 @@ public static class ImportacaoDaBase
         ["n serie"] = "n de serie", ["numero de serie"] = "n de serie",
         ["tag"] = "tag item", ["tag item"] = "tag item",
         ["id afmhsa"] = "id afm hsa",
+        ["endereco completo"] = "endereco", ["logradouro"] = "endereco", ["address"] = "endereco", ["direccion"] = "endereco", ["rua"] = "endereco",
+        ["country"] = "pais",
     };
 
     private static string ChaveDoCabecalho(string s) { var k = ChaveDaColuna(s); return Apelidos.TryGetValue(k, out var a) ? a : k; }
@@ -223,7 +228,7 @@ public static class ImportacaoDaBase
                 p = new Planta
                 {
                     Chave = chave, Cliente = linha.Cliente, Site = linha.Site, Cidade = linha.Cidade, Uf = linha.Uf,
-                    Pais = linha["País"], Segmento = linha["Segmento"], AccountId = conta,
+                    Pais = linha["País"], Segmento = linha["Segmento"], AccountId = conta, Endereco = linha["Endereço"],
                     CidadeConhecida = MapaDasPlantas.CidadeConhecida(linha.Cidade, linha.Uf),
                 };
                 // pelo Accountid; a planta antiga ainda sem código é achada pelo nome (e ganha o código)
@@ -376,7 +381,18 @@ public static class ImportacaoDaBase
                         ("nome_unidade", p.Site.Length > 0 ? p.Site : ja.NomeUnidade), ("cidade", p.Cidade.Length > 0 ? p.Cidade : ja.Cidade),
                         ("estado", p.Uf.Length > 0 ? p.Uf : ja.Estado), ("segmento", p.Segmento.Length > 0 ? p.Segmento : ja.Segmento),
                         ("regiao", RegiaoDa(p.Uf.Length > 0 ? p.Uf : ja.Estado)), ("vendedor_id", ja.VendedorId), ("cnpj", ja.Cnpj),
-                        ("account_id", p.AccountId)));
+                        ("account_id", p.AccountId),
+                        // sem a coluna na planilha (ou em branco), o endereço e o país gravados ficam
+                        ("endereco", p.Endereco.Length > 0 ? p.Endereco : ja.Endereco), ("pais", p.Pais.Length > 0 ? p.Pais : ja.Pais)));
+                }
+                // sem Accountid (achada pelo nome): só o endereço e o país da planilha entram na planta
+                else if (p.AccountId.Length == 0 && unidadePorId.TryGetValue(id, out var pelaChave) && plantasAtualizadas.Add(id)
+                         && ((p.Endereco.Length > 0 && p.Endereco != pelaChave.Endereco) || (p.Pais.Length > 0 && p.Pais != pelaChave.Pais)))
+                {
+                    novasUnidades.Add(R(("id", id), ("company_id", pelaChave.CompanyId), ("nome_unidade", pelaChave.NomeUnidade),
+                        ("cidade", pelaChave.Cidade), ("estado", pelaChave.Estado), ("segmento", pelaChave.Segmento), ("regiao", pelaChave.Regiao),
+                        ("vendedor_id", pelaChave.VendedorId), ("cnpj", pelaChave.Cnpj), ("account_id", pelaChave.AccountId),
+                        ("endereco", p.Endereco.Length > 0 ? p.Endereco : pelaChave.Endereco), ("pais", p.Pais.Length > 0 ? p.Pais : pelaChave.Pais)));
                 }
                 return id;
             }
@@ -397,7 +413,8 @@ public static class ImportacaoDaBase
             unidadePorChave[p.Chave] = id;
             plantasNovas++;
             novasUnidades.Add(R(("id", id), ("company_id", empId), ("nome_unidade", p.Site.Length > 0 ? p.Site : p.Cidade.Length > 0 ? p.Cidade : cliente), ("cidade", p.Cidade),
-                ("estado", p.Uf), ("segmento", p.Segmento), ("regiao", RegiaoDa(p.Uf)), ("vendedor_id", ""), ("cnpj", ""), ("account_id", p.AccountId)));
+                ("estado", p.Uf), ("segmento", p.Segmento), ("regiao", RegiaoDa(p.Uf)), ("vendedor_id", ""), ("cnpj", ""), ("account_id", p.AccountId),
+                ("endereco", p.Endereco), ("pais", p.Pais)));
             return id;
         }
 
