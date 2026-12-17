@@ -22,6 +22,96 @@ public partial class NovaOferta
     // plantas
     // =====================================================================
 
+    // =====================================================================
+    // a planta da proposta: escolhida no campo "Nome do cliente" (busca na base)
+    // =====================================================================
+
+    [Inject] private ContatoDaPlantaRepository ContatosRepo { get; set; } = default!;
+    [Inject] private PropostaAbertaRepository AbertasRepo { get; set; } = default!;
+
+    private string _buscaComecar = "";
+
+    private string NomeDoClienteDa(ClientUnit u) => Intel.CompanyName(u.CompanyId);
+
+    /// <summary>A planta da base escolhida no campo do cliente: ela vira a planta da proposta (uma só).</summary>
+    private void EscolherPlanta(ClientUnit u)
+    {
+        _o.ClientName = NomeDoClienteDa(u);
+        if (_o.Plantas.Count == 1 && _o.Plantas[0].UnitId == u.Id) return;
+        _o.Plantas.Clear();
+        _o.Plantas.Add(PlantasDaProposta.DaBase(u));
+        _contatosDaPlanta = null;
+        PlantasMudaram();
+    }
+
+    private void TirarPlanta()
+    {
+        _o.Plantas.Clear();
+        _contatosDaPlanta = null;
+        PlantasMudaram();
+    }
+
+    private (string Planta, List<ContatoDaPlanta> Lista)? _contatosDaPlanta;
+
+    /// <summary>Os contatos já gravados na planta da proposta (sugestões do A/C).</summary>
+    private List<ContatoDaPlanta> ContatosDaPlanta
+    {
+        get
+        {
+            var id = _unitId;
+            if (id.Length == 0) return new();
+            if (_contatosDaPlanta is { } c && c.Planta == id) return c.Lista;
+            var lista = ContatosRepo.DaPlanta(id);
+            _contatosDaPlanta = (id, lista);
+            return lista;
+        }
+    }
+
+    /// <summary>Escolher um contato já gravado na planta traz o e-mail e o telefone dele (os vazios).</summary>
+    private void MudarContato(ChangeEventArgs e)
+    {
+        _o.AttentionTo = (e.Value?.ToString() ?? "").Trim();
+        if (ContatosDaPlanta.FirstOrDefault(c => Textos.Igual(c.Nome, _o.AttentionTo)) is { } ct)
+        {
+            if (string.IsNullOrWhiteSpace(_o.ContatoEmail)) _o.ContatoEmail = ct.Email;
+            if (string.IsNullOrWhiteSpace(_o.ContatoTelefone)) _o.ContatoTelefone = ct.Telefone;
+        }
+    }
+
+    /// <summary>
+    /// Ao salvar: o contato da proposta vai para os contatos da planta (com o Nº do
+    /// CRM) e cada item ligado a um equipamento instalado vira uma "proposta aberta"
+    /// na ficha dele (peça, modelo, série, TAG, data, CRM, valor líquido e contato).
+    /// </summary>
+    private void GravarNaPlantaENosEquipamentos()
+    {
+        try
+        {
+            if (_unitId.Length > 0)
+            {
+                ContatosRepo.GravarDaProposta(_unitId, _o.Id, _o.OfferCode, _o.AttentionTo, _o.ContatoEmail, _o.ContatoTelefone, _o.Project, _usuario);
+                _contatosDaPlanta = null;
+            }
+            var paraLiquido = ParaLiquido(PricingAtual(Custos));
+            var contato = string.Join(" · ", new[] { _o.AttentionTo, _o.ContatoEmail, _o.ContatoTelefone }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()));
+            var data = _o.OfferDate.Length > 0 ? _o.OfferDate : DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            var porId = _base.ToDictionary(b => b.Id);
+            var abertas = _items.Where(it => it != _itemDemais && it.InstalledBaseId.Length > 0 && porId.ContainsKey(it.InstalledBaseId))
+                .Select(it => new PropostaAberta
+                {
+                    // o Nº do CRM + o equipamento + a peça: a revisão nova substitui a anterior
+                    Id = $"{(_o.OfferCode.Length > 0 ? _o.OfferCode : _o.Id)}|{it.InstalledBaseId}|{IntelligenceService.NormPn(it.PartNumber)}|{it.Ordem}",
+                    EquipamentoId = it.InstalledBaseId, PlantaId = porId[it.InstalledBaseId].ClientUnitId,
+                    PropostaId = _o.Id, ItemId = it.Id, PartNumber = it.PartNumber.Trim(), Descricao = DescricaoSemPn(it),
+                    Modelo = ModeloDoItem(it).Trim(), SerialNumber = SerialDoItem(it).Trim(), Tag = TagDoItem(it).Trim(),
+                    Data = data, Crm = _o.OfferCode, ValorLiquido = Math.Round(it.TotalPrice * paraLiquido, 2),
+                    Moeda = Cambio.MoedaDoPreco(_o).Codigo(), Contato = contato,
+                }).ToList();
+            AbertasRepo.Sincronizar(_o.OfferCode, _o.Id, abertas);
+        }
+        catch (Exception) { /* contatos e propostas abertas são apoio: não impedem a proposta de salvar */ }
+    }
+
     /// <summary>A cidade da capa segue as plantas enquanto ninguém a digitou.</summary>
     private string _autoCidade = "";
 

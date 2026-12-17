@@ -5,10 +5,16 @@ namespace AfmHsa.Data;
 
 /// <summary>
 /// Importação da base instalada no modelo novo (a planilha da base de
-/// equipamentos): Segmento, Cliente, Site, Cidade, UF, País, Tipo, Fabricante,
+/// equipamentos): Accountid, ID equipamento, Segmento, Cliente, Site, Cidade, UF, País, Tipo, Fabricante,
 /// Modelo, Nº referência, Nº de série, Tag / item, Ano, Situação (campo),
 /// Status (fonte), Aplicação, Detalhe da aplicação, Aplicação na fonte,
 /// Fontes, ID AFM_HSA e Código interno.
+///
+/// O Accountid é o código da planta: as linhas com o mesmo Accountid são a
+/// mesma planta, e reimportar com outro nome atualiza a planta (o código fica
+/// como histórico). O ID equipamento é o código do equipamento: vira o id do
+/// registro, e reimportar atualiza o mesmo equipamento. Sem eles, vale a
+/// regra antiga (cliente + site + cidade + UF; ID AFM_HSA / série / tag).
 ///
 /// Primeiro analisa (nada é gravado): Cliente, Site, Cidade e UF são
 /// obrigatórios; a planta é o cliente + site + cidade + UF, e uma planta não
@@ -23,7 +29,7 @@ public static class ImportacaoDaBase
 {
     public static readonly string[] Colunas =
     {
-        "Segmento", "Cliente", "Site", "Cidade", "UF", "País", "Tipo", "Fabricante", "Modelo", "Nº referência",
+        "Accountid", "ID equipamento", "Segmento", "Cliente", "Site", "Cidade", "UF", "País", "Tipo", "Fabricante", "Modelo", "Nº referência",
         "Nº de série", "Tag / item", "Ano", "Situação (campo)", "Status (fonte)", "Aplicação", "Detalhe da aplicação",
         "Aplicação na fonte", "Fontes", "ID AFM_HSA", "Código interno",
     };
@@ -39,13 +45,15 @@ public static class ImportacaoDaBase
         public string Site => this["Site"];
         public string Cidade => this["Cidade"];
         public string Uf => this["UF"].Trim().ToUpperInvariant();
+        public string AccountId => this["Accountid"];
+        public string IdEquipamento => this["ID equipamento"];
     }
 
     /// <summary>Uma planta da importação: a que já existe no sistema (UnidadeId) ou uma nova.</summary>
     public sealed class Planta
     {
         public string Chave = "";
-        public string Cliente = "", Site = "", Cidade = "", Uf = "", Pais = "", Segmento = "";
+        public string Cliente = "", Site = "", Cidade = "", Uf = "", Pais = "", Segmento = "", AccountId = "";
         /// <summary>A planta já cadastrada no sistema; vazio = nova.</summary>
         public string UnidadeId = "";
         public string UnidadeExistente = "";
@@ -109,6 +117,30 @@ public static class ImportacaoDaBase
         return string.Join(' ', sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 
+    /// <summary>Outros jeitos de escrever o cabeçalho de uma coluna → a chave da coluna do modelo.</summary>
+    private static readonly Dictionary<string, string> Apelidos = new()
+    {
+        ["account id"] = "accountid", ["account"] = "accountid", ["id da conta"] = "accountid",
+        ["id do equipamento"] = "id equipamento", ["id equip"] = "id equipamento", ["equipamento id"] = "id equipamento",
+        ["n de referencia"] = "n referencia", ["numero de referencia"] = "n referencia",
+        ["n serie"] = "n de serie", ["numero de serie"] = "n de serie",
+        ["tag"] = "tag item", ["tag item"] = "tag item",
+        ["id afmhsa"] = "id afm hsa",
+    };
+
+    private static string ChaveDoCabecalho(string s) { var k = ChaveDaColuna(s); return Apelidos.TryGetValue(k, out var a) ? a : k; }
+
+    /// <summary>O Accountid como pedaço de id ("ACC 001/2" → "ACC-001-2").</summary>
+    public static string IdSeguro(string s)
+    {
+        var sb = new StringBuilder();
+        foreach (var ch in (s ?? "").Trim()) sb.Append(char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '-');
+        return sb.ToString().Trim('-');
+    }
+
+    /// <summary>A chave da planta pelo Accountid.</summary>
+    public static string ChaveDaConta(string accountId) => "acc|" + ChaveDaColuna(accountId);
+
     /// <summary>A chave da planta: cliente + site + cidade + UF, sem acento nem caixa.</summary>
     public static string ChaveDaPlanta(string cliente, string site, string cidade, string uf) =>
         $"{ChaveDaColuna(cliente)}|{ChaveDaColuna(site)}|{ChaveDaColuna(cidade)}|{(uf ?? "").Trim().ToUpperInvariant()}";
@@ -124,12 +156,12 @@ public static class ImportacaoDaBase
         var indice = new Dictionary<string, int>();
         for (int i = 0; i < cabecalho.Length; i++)
         {
-            var k = ChaveDaColuna(cabecalho[i]);
+            var k = ChaveDoCabecalho(cabecalho[i]);
             if (k.Length > 0 && !indice.ContainsKey(k)) indice[k] = i;
         }
         var esperadas = Colunas.ToDictionary(ChaveDaColuna, c => c);
         plano.ColunasFaltando = Colunas.Where(c => !indice.ContainsKey(ChaveDaColuna(c))).ToList();
-        plano.ColunasDesconhecidas = cabecalho.Where(h => h.Trim().Length > 0 && !esperadas.ContainsKey(ChaveDaColuna(h))).ToList();
+        plano.ColunasDesconhecidas = cabecalho.Where(h => h.Trim().Length > 0 && !esperadas.ContainsKey(ChaveDoCabecalho(h))).ToList();
 
         // as plantas que o sistema já tem (cliente = nome da empresa; site = nome da unidade)
         var nomeDaEmpresa = empresas.GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First().Nome);
@@ -137,6 +169,7 @@ public static class ImportacaoDaBase
         var existentesPorLugar = new Dictionary<string, List<ClientUnit>>();
         foreach (var u in unidades)
         {
+            if (u.AccountId.Trim().Length > 0) existentes.TryAdd(ChaveDaConta(u.AccountId), u);
             var cliente = nomeDaEmpresa.GetValueOrDefault(u.CompanyId, "");
             existentes.TryAdd(ChaveDaPlanta(cliente, u.NomeUnidade, u.Cidade, u.Estado), u);
             var lugar = ChaveDoLugar(cliente, u.Cidade, u.Estado);
@@ -151,6 +184,7 @@ public static class ImportacaoDaBase
             foreach (var b in baseAtual)
             {
                 porId.TryAdd(b.Id, b.Id);
+                if (b.IdEquipamento.Length > 0) porId.TryAdd(b.IdEquipamento, b.Id);
                 if (b.IdAfmHsa.Length > 0) porId.TryAdd(b.IdAfmHsa, b.Id);
                 var planta = b.ClientUnitId;
                 if (b.SerialNo.Trim().Length > 0) porSerieOuTag.TryAdd($"{planta}|s|{ChaveDaColuna(b.SerialNo)}", b.Id);
@@ -176,9 +210,12 @@ public static class ImportacaoDaBase
             if (faltam.Count > 0) plano.Incompletas.Add(new Incompleta(numero, "Sem " + string.Join(", ", faltam), Resumo(linha)));
             plano.Validas.Add(linha);
 
-            // sem cliente e sem site não há planta: o equipamento entra sem planta
-            var semPlanta = linha.Cliente.Length == 0 && linha.Site.Length == 0;
-            var chave = semPlanta ? "" : ChaveDaPlanta(linha.Cliente, linha.Site, linha.Cidade, linha.Uf);
+            // a planta: pelo Accountid quando há; senão cliente + site + cidade + UF
+            // (sem Accountid, sem cliente e sem site não há planta: o equipamento entra sem planta)
+            var conta = linha.AccountId;
+            var semPlanta = conta.Length == 0 && linha.Cliente.Length == 0 && linha.Site.Length == 0;
+            var chaveDoNome = ChaveDaPlanta(linha.Cliente, linha.Site, linha.Cidade, linha.Uf);
+            var chave = semPlanta ? "" : conta.Length > 0 ? ChaveDaConta(conta) : chaveDoNome;
             plano.PlantaDaLinha[numero] = chave;
             var p = semPlanta ? new Planta() : null;
             if (!semPlanta && !plano.Plantas.TryGetValue(chave, out p))
@@ -186,10 +223,11 @@ public static class ImportacaoDaBase
                 p = new Planta
                 {
                     Chave = chave, Cliente = linha.Cliente, Site = linha.Site, Cidade = linha.Cidade, Uf = linha.Uf,
-                    Pais = linha["País"], Segmento = linha["Segmento"],
+                    Pais = linha["País"], Segmento = linha["Segmento"], AccountId = conta,
                     CidadeConhecida = MapaDasPlantas.CidadeConhecida(linha.Cidade, linha.Uf),
                 };
-                if (existentes.TryGetValue(chave, out var u))
+                // pelo Accountid; a planta antiga ainda sem código é achada pelo nome (e ganha o código)
+                if (existentes.TryGetValue(chave, out var u) || (conta.Length > 0 && existentes.TryGetValue(chaveDoNome, out u) && u.AccountId.Trim().Length == 0))
                 {
                     p.UnidadeId = u.Id; p.UnidadeExistente = u.NomeUnidade;
                     p.PosicaoManual = manuais?.ContainsKey(u.Id) == true;
@@ -197,7 +235,8 @@ public static class ImportacaoDaBase
                 plano.Plantas[chave] = p;
 
                 // mesmo cliente, mesma cidade e UF, outro nome de site: provável repetição
-                if (p.UnidadeId.Length == 0 && linha.Cliente.Length > 0 && (linha.Cidade.Length > 0 || linha.Uf.Length > 0))
+                // (com Accountid não: o código diz se é a mesma planta)
+                if (p.UnidadeId.Length == 0 && conta.Length == 0 && linha.Cliente.Length > 0 && (linha.Cidade.Length > 0 || linha.Uf.Length > 0))
                 {
                     var lugar = ChaveDoLugar(linha.Cliente, linha.Cidade, linha.Uf);
                     if (existentesPorLugar.TryGetValue(lugar, out var mesmas) && mesmas.Count > 0)
@@ -220,13 +259,15 @@ public static class ImportacaoDaBase
             }
             p!.Equipamentos++;
 
-            // equipamento repetido: mesmo ID AFM_HSA, ou mesma planta + nº de série / tag
+            // equipamento repetido: mesmo ID equipamento, mesmo ID AFM_HSA, ou mesma planta + nº de série / tag
+            var idEq = linha.IdEquipamento;
             var idAfm = linha["ID AFM_HSA"];
             var serie = ChaveDaColuna(linha["Nº de série"]);
             var tag = ChaveDaColuna(linha["Tag / item"]);
-            var ident = idAfm.Length > 0 ? $"ID {idAfm}" : serie.Length > 0 ? $"série {linha["Nº de série"]}" : tag.Length > 0 ? $"tag {linha["Tag / item"]}" : "";
+            var ident = idEq.Length > 0 ? $"ID equipamento {idEq}" : idAfm.Length > 0 ? $"ID {idAfm}" : serie.Length > 0 ? $"série {linha["Nº de série"]}" : tag.Length > 0 ? $"tag {linha["Tag / item"]}" : "";
             int? repete = null;
-            if (idAfm.Length > 0 && vistosId.TryGetValue(idAfm, out var ri)) repete = ri;
+            if (idEq.Length > 0) { if (vistosId.TryGetValue("eq|" + idEq, out var re)) repete = re; }
+            else if (idAfm.Length > 0 && vistosId.TryGetValue(idAfm, out var ri)) repete = ri;
             else if (serie.Length > 0 && vistosSerie.TryGetValue($"{chave}|s|{serie}", out var rs)) repete = rs;
             else if (serie.Length == 0 && tag.Length > 0 && vistosSerie.TryGetValue($"{chave}|t|{tag}", out var rt)) repete = rt;
             if (repete is int rep)
@@ -235,20 +276,25 @@ public static class ImportacaoDaBase
                 plano.Repetidos.Add(new Repetido(numero, rep, p.Rotulo, ident, false));
                 continue;
             }
-            if (idAfm.Length > 0) vistosId[idAfm] = numero;
-            if (serie.Length > 0) vistosSerie[$"{chave}|s|{serie}"] = numero;
-            else if (tag.Length > 0) vistosSerie[$"{chave}|t|{tag}"] = numero;
+            if (idEq.Length > 0) vistosId["eq|" + idEq] = numero;
+            else
+            {
+                if (idAfm.Length > 0) vistosId[idAfm] = numero;
+                if (serie.Length > 0) vistosSerie[$"{chave}|s|{serie}"] = numero;
+                else if (tag.Length > 0) vistosSerie[$"{chave}|t|{tag}"] = numero;
+            }
 
             // já está na base: atualiza o mesmo registro (não duplica)
             string? existente = null;
             var unidade = p.UnidadeId.Length > 0 ? p.UnidadeId : p.UnidadeProvavel;
-            if (idAfm.Length > 0 && porId.TryGetValue(idAfm, out var e1)) existente = e1;
+            if (idEq.Length > 0) { if (porId.TryGetValue(idEq, out var e0)) existente = e0; }
+            else if (idAfm.Length > 0 && porId.TryGetValue(idAfm, out var e1)) existente = e1;
             else if (unidade.Length > 0 && serie.Length > 0 && porSerieOuTag.TryGetValue($"{unidade}|s|{serie}", out var e2)) existente = e2;
             else if (unidade.Length > 0 && serie.Length == 0 && tag.Length > 0 && porSerieOuTag.TryGetValue($"{unidade}|t|{tag}", out var e3)) existente = e3;
             if (existente is not null)
             {
                 plano.Atualiza[numero] = existente;
-                if (p.UnidadeId.Length == 0 && idAfm.Length == 0) plano.AtualizaPelaParecida.Add(numero);
+                if (p.UnidadeId.Length == 0 && idAfm.Length == 0 && idEq.Length == 0) plano.AtualizaPelaParecida.Add(numero);
                 plano.Repetidos.Add(new Repetido(numero, 0, p.Rotulo, ident, true));
             }
         }
@@ -297,15 +343,43 @@ public static class ImportacaoDaBase
         var unidadePorChave = new Dictionary<string, string>();
         var unidadePorId = unidades.GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First());
         foreach (var u in unidades)
+        {
             unidadePorChave.TryAdd(ChaveDaPlanta(nomeDaEmpresa.GetValueOrDefault(u.CompanyId, ""), u.NomeUnidade, u.Cidade, u.Estado), u.Id);
+            if (u.AccountId.Trim().Length > 0) unidadePorChave.TryAdd(ChaveDaConta(u.AccountId), u.Id);
+        }
+        // as plantas achadas na análise (pelo Accountid, ou pelo nome a que ganha o código)
+        foreach (var p in plano.Plantas.Values.Where(p => p.UnidadeId.Length > 0)) unidadePorChave.TryAdd(p.Chave, p.UnidadeId);
+        var idsUsados = unidades.Select(u => u.Id).ToHashSet();
 
         var novasEmpresas = new List<IReadOnlyList<KeyValuePair<string, object?>>>();
         var novasUnidades = new List<IReadOnlyList<KeyValuePair<string, object?>>>();
         int plantasNovas = 0;
 
+        var plantasAtualizadas = new HashSet<string>();
         string UnidadeDa(Planta p)
         {
-            if (unidadePorChave.TryGetValue(p.Chave, out var id)) return id;
+            if (unidadePorChave.TryGetValue(p.Chave, out var id))
+            {
+                // com Accountid, a planta já cadastrada fica com os dados da planilha (o código é o mesmo; o nome pode ter mudado)
+                if (p.AccountId.Length > 0 && plantasAtualizadas.Add(id) && unidadePorId.TryGetValue(id, out var ja))
+                {
+                    var clienteNovo = p.Cliente.Length > 0 ? p.Cliente : nomeDaEmpresa.GetValueOrDefault(ja.CompanyId, p.Site);
+                    var kE = ChaveDaColuna(clienteNovo);
+                    if (!empresaPorNome.TryGetValue(kE, out var eId))
+                    {
+                        eId = "co-" + Guid.NewGuid().ToString("N")[..8];
+                        empresaPorNome[kE] = eId;
+                        novasEmpresas.Add(R(("id", eId), ("nome", clienteNovo), ("segmento", p.Segmento), ("cidade", p.Cidade),
+                            ("estado", p.Uf), ("regiao", RegiaoDa(p.Uf))));
+                    }
+                    novasUnidades.Add(R(("id", id), ("company_id", eId),
+                        ("nome_unidade", p.Site.Length > 0 ? p.Site : ja.NomeUnidade), ("cidade", p.Cidade.Length > 0 ? p.Cidade : ja.Cidade),
+                        ("estado", p.Uf.Length > 0 ? p.Uf : ja.Estado), ("segmento", p.Segmento.Length > 0 ? p.Segmento : ja.Segmento),
+                        ("regiao", RegiaoDa(p.Uf.Length > 0 ? p.Uf : ja.Estado)), ("vendedor_id", ja.VendedorId), ("cnpj", ja.Cnpj),
+                        ("account_id", p.AccountId)));
+                }
+                return id;
+            }
             var cliente = p.Cliente.Length > 0 ? p.Cliente : p.Site;
             var kEmp = ChaveDaColuna(cliente);
             if (!empresaPorNome.TryGetValue(kEmp, out var empId))
@@ -315,11 +389,15 @@ public static class ImportacaoDaBase
                 novasEmpresas.Add(R(("id", empId), ("nome", cliente), ("segmento", p.Segmento), ("cidade", p.Cidade),
                     ("estado", p.Uf), ("regiao", RegiaoDa(p.Uf))));
             }
-            id = "cu-" + Guid.NewGuid().ToString("N")[..8];
+            // com Accountid, o id da planta sai do código: reimportar a base depois de excluí-la
+            // devolve a mesma planta (os contatos e a posição no mapa continuam ligados a ela)
+            id = p.AccountId.Length > 0 && IdSeguro(p.AccountId) is { Length: > 0 } seguro && !idsUsados.Contains("cu-" + seguro)
+                ? "cu-" + seguro : "cu-" + Guid.NewGuid().ToString("N")[..8];
+            idsUsados.Add(id);
             unidadePorChave[p.Chave] = id;
             plantasNovas++;
             novasUnidades.Add(R(("id", id), ("company_id", empId), ("nome_unidade", p.Site.Length > 0 ? p.Site : p.Cidade.Length > 0 ? p.Cidade : cliente), ("cidade", p.Cidade),
-                ("estado", p.Uf), ("segmento", p.Segmento), ("regiao", RegiaoDa(p.Uf)), ("vendedor_id", ""), ("cnpj", "")));
+                ("estado", p.Uf), ("segmento", p.Segmento), ("regiao", RegiaoDa(p.Uf)), ("vendedor_id", ""), ("cnpj", ""), ("account_id", p.AccountId)));
             return id;
         }
 
@@ -354,6 +432,7 @@ public static class ImportacaoDaBase
             var atualiza = plano.Atualiza.TryGetValue(l.Numero, out var ex) &&
                            !(plano.AtualizaPelaParecida.Contains(l.Numero) && outrasPlantas.Contains(plano.PlantaDaLinha[l.Numero]));
             var id = atualiza ? ex!
+                : l.IdEquipamento.Length > 0 ? l.IdEquipamento
                 : l["ID AFM_HSA"].Length > 0 ? l["ID AFM_HSA"] : "ib-" + Guid.NewGuid().ToString("N")[..8];
             if (atualiza) atualizados++;
             var ano = l["Ano"];
@@ -379,7 +458,7 @@ public static class ImportacaoDaBase
                 ("tag", l["Tag / item"]),
                 ("status_fonte", l["Status (fonte)"]), ("detalhe_aplicacao", l["Detalhe da aplicação"]),
                 ("aplicacao_fonte", l["Aplicação na fonte"]), ("fontes", l["Fontes"]),
-                ("id_afm_hsa", l["ID AFM_HSA"]), ("codigo_interno", l["Código interno"])));
+                ("id_afm_hsa", l["ID AFM_HSA"]), ("codigo_interno", l["Código interno"]), ("id_equipamento", l.IdEquipamento)));
         }
 
         if (novasEmpresas.Count > 0) store.WriteBatch("companies", novasEmpresas);

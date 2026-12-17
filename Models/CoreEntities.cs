@@ -27,6 +27,8 @@ public class ClientUnit
     public string Segmento { get; set; } = "";
     public string Regiao { get; set; } = "";
     public string VendedorId { get; set; } = "";
+    /// <summary>Accountid da base: o código que identifica a planta (o nome pode mudar; o código fica).</summary>
+    public string AccountId { get; set; } = "";
 }
 
 // salespeople
@@ -138,6 +140,8 @@ public class InstalledBase
     public string Fontes { get; set; } = "";
     public string IdAfmHsa { get; set; } = "";
     public string CodigoInterno { get; set; } = "";
+    /// <summary>ID equipamento da base: o código do equipamento (o que mudar nele, o código mostra o original).</summary>
+    public string IdEquipamento { get; set; } = "";
 }
 
 // parts

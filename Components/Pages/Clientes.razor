@@ -7,6 +7,7 @@
 @inject SegmentRepository Segmentos
 @inject InstalledBaseRepository Base
 @inject IntelligenceService Intel
+@inject ExclusaoDaBaseDeClientes Exclusao
 
 <PageTitle>Clientes e Unidades · AFM HSA</PageTitle>
 
@@ -47,11 +48,35 @@ else
     <input class="cell" style="max-width:320px" placeholder="Buscar cliente, unidade, CNPJ, segmento…"
            @bind="_busca" @bind:event="oninput" />
     <div style="flex:1"></div>
+    @if (_adm)
+    {
+        <button class="btn-ghost perigo" title="Só o administrador: apaga clientes, plantas e base instalada (com senha); antes, grava o backup na pasta de dados"
+                @onclick="() => { _excluindo = true; _senha = string.Empty; _erroExcluir = null; }">🗑 Excluir a base</button>
+    }
     @if (!_novaAberta)
     {
         <button class="btn-primary" @onclick="AbrirNova">+ Cadastrar planta</button>
     }
 </div>
+
+@if (_excluindo && _adm)
+{
+    <div class="panel excluir-barra excluir-base" role="alertdialog" aria-label="Excluir a base de clientes e unidades">
+        <div>
+            <strong>Excluir a base inteira: @_empresas.Count cliente(s), @_all.Count planta(s) e @_equipCount.Values.Sum() equipamento(s).</strong>
+            Antes de apagar, o sistema grava o backup na pasta de dados (<code>@Exclusao.PastaDosBackups</code>).
+            Depois, suba a base nova em Dados e Importação → Base instalada. Os contatos das plantas e as posições no mapa
+            ficam: com o mesmo Accountid, a planta volta ligada a eles.
+        </div>
+        <div class="excluir-base-linha">
+            <input class="cell" type="password" placeholder="senha para excluir" autocomplete="off" @bind="_senha" @bind:event="oninput"
+                   @onkeydown="@(async e => { if (e.Key == "Enter") await ExcluirBase(); })" />
+            <button class="btn-primary perigo" disabled="@(_senha.Trim().Length == 0)" @onclick="ExcluirBase">Excluir a base</button>
+            <button class="btn-link" @onclick="() => _excluindo = false">cancelar</button>
+        </div>
+        @if (_erroExcluir is not null) { <div class="alert-error" style="margin:8px 0 0">@_erroExcluir</div> }
+    </div>
+}
 
 @if (_msg is not null)
 {
@@ -264,6 +289,26 @@ else
     private bool _copiarEquipamentos;
     private int _equipDaOrigem;
 
+    // excluir a base (administrador, com senha e backup)
+    private bool _adm, _excluindo;
+    private string _senha = "", _usuarioLogado = "";
+    private string? _erroExcluir;
+
+    private async Task ExcluirBase()
+    {
+        if (AuthState is null || !Acessos.EhAdm((await AuthState).User)) { _erroExcluir = "Só o administrador pode excluir a base."; return; }
+        if (!ReferenciaDeCustoRepository.SenhaDeExcluirConfere(_senha)) { _erroExcluir = "Senha incorreta."; _senha = ""; return; }
+        try
+        {
+            var r = Exclusao.Excluir(_usuarioLogado);
+            _excluindo = false; _senha = ""; _erroExcluir = null;
+            _msg = $"Base excluída: {r.Clientes} cliente(s), {r.Plantas} planta(s) e {r.Equipamentos} equipamento(s). " +
+                   $"O backup ficou em {r.Pasta}. Suba a base nova em Dados e Importação → Base instalada.";
+            Carregar();
+        }
+        catch (Exception ex) { _erroExcluir = "Não deu para excluir: " + ex.Message; }
+    }
+
     protected override async Task OnInitializedAsync()
     {
         if (Aba is "mapa" or "equipamentos" or "plantas") _aba = Aba;
@@ -271,6 +316,8 @@ else
         {
             var user = (await AuthState).User;
             _ehAdmin = user.IsInRole("admin");
+            _adm = Acessos.EhAdm(user);
+            _usuarioLogado = user.Identity?.Name ?? "";
         }
         Carregar();
     }

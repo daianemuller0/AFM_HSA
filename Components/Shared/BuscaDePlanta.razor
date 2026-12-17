@@ -1,0 +1,85 @@
+@* O campo de cliente que busca nas plantas da base enquanto se digita (busca
+   aproximada: "petro" acha todas as plantas com Petro no nome). Escolher uma
+   planta avisa a tela; o texto digitado também (cliente fora da base). *@
+
+<div class="busca-planta">
+    <input class="cell" placeholder="@Placeholder" value="@Texto" autocomplete="off" aria-autocomplete="list"
+           @oninput="Digitou" @onfocus="() => _aberta = true" @onblur="Saiu" @onkeydown="Tecla" />
+    @if (_aberta && Resultados.Count > 0)
+    {
+        <ul class="busca-planta-lista" role="listbox">
+            @for (var i = 0; i < Resultados.Count; i++)
+            {
+                var u = Resultados[i];
+                var n = i;
+                <li role="option" aria-selected="@(n == _marcada)" class="@(n == _marcada ? "marcada" : "")"
+                    @onmousedown="() => Escolher(u)" @onmousedown:preventDefault="true">
+                    <strong>@NomeDoCliente(u)</strong>
+                    <span>@u.NomeUnidade · @u.Cidade@(u.Estado.Length > 0 ? "/" + u.Estado : "")@(u.Segmento.Length > 0 ? " · " + u.Segmento : "")</span>
+                </li>
+            }
+        </ul>
+    }
+    else if (_aberta && Texto.Trim().Length >= 2 && Resultados.Count == 0)
+    {
+        <div class="busca-planta-vazia">Nenhuma planta da base com "@Texto.Trim()" — o nome fica como digitado.</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ClientUnit> Plantas { get; set; } = Array.Empty<ClientUnit>();
+    [Parameter, EditorRequired] public Func<ClientUnit, string> NomeDoCliente { get; set; } = default!;
+    [Parameter] public string Texto { get; set; } = "";
+    [Parameter] public string Placeholder { get; set; } = "digite o cliente ou a planta";
+    /// <summary>O texto digitado (a cada letra).</summary>
+    [Parameter] public EventCallback<string> TextoMudou { get; set; }
+    /// <summary>Uma planta da base foi escolhida.</summary>
+    [Parameter] public EventCallback<ClientUnit> Escolheu { get; set; }
+
+    private bool _aberta;
+    private int _marcada = -1;
+    private List<ClientUnit>? _resultados;
+    private string _buscado = "\u0000";
+
+    private List<ClientUnit> Resultados
+    {
+        get
+        {
+            var t = Texto.Trim();
+            if (t.Length == 0) return new();
+            if (_resultados is not null && _buscado == t) return _resultados;
+            _buscado = t;
+            return _resultados = BuscaAproximada.Filtrar(Plantas, t,
+                u => $"{NomeDoCliente(u)} {u.NomeUnidade} {u.Cidade} {u.Estado} {u.AccountId}");
+        }
+    }
+
+    private async Task Digitou(ChangeEventArgs e)
+    {
+        Texto = e.Value?.ToString() ?? "";
+        _aberta = true;
+        _marcada = -1;
+        await TextoMudou.InvokeAsync(Texto);
+    }
+
+    private async Task Escolher(ClientUnit u)
+    {
+        _aberta = false;
+        _marcada = -1;
+        await Escolheu.InvokeAsync(u);
+    }
+
+    private void Saiu() => _aberta = false;
+
+    private async Task Tecla(KeyboardEventArgs e)
+    {
+        var lista = Resultados;
+        switch (e.Key)
+        {
+            case "ArrowDown": _aberta = true; if (lista.Count > 0) _marcada = Math.Min(_marcada + 1, lista.Count - 1); break;
+            case "ArrowUp": if (lista.Count > 0) _marcada = Math.Max(_marcada - 1, 0); break;
+            case "Enter": if (_aberta && _marcada >= 0 && _marcada < lista.Count) await Escolher(lista[_marcada]); break;
+            case "Escape": _aberta = false; break;
+        }
+    }
+}

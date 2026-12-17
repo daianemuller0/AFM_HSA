@@ -90,6 +90,9 @@ public static class BackendHost
         builder.Services.AddScoped<SegmentRepository>();
         builder.Services.AddScoped<EquipmentRepository>();
         builder.Services.AddScoped<InstalledBaseRepository>();
+        builder.Services.AddScoped<ExclusaoDaBaseDeClientes>();
+        builder.Services.AddScoped<ContatoDaPlantaRepository>();
+        builder.Services.AddScoped<PropostaAbertaRepository>();
         builder.Services.AddScoped<PartRepository>();
         builder.Services.AddScoped<SalesRecordRepository>();
         builder.Services.AddScoped<AppUserRepository>();

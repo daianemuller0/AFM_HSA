@@ -24,6 +24,13 @@ public class CompanyRepository
         new("id", c.Id), new("nome", c.Nome), new("segmento", c.Segmento),
         new("cidade", c.Cidade), new("estado", c.Estado), new("regiao", c.Regiao),
     });
+
+    /// <summary>Apaga TODOS os clientes, com o marcador (como as plantas).</summary>
+    public void ClearAll()
+    {
+        _s.Clear("companies");
+        _s.WriteRow("companies", new KeyValuePair<string, object?>[] { new("id", "__base_limpa__") }, deleted: true);
+    }
 }
 
 public class ClientUnitRepository
@@ -32,20 +39,30 @@ public class ClientUnitRepository
     public ClientUnitRepository(ParquetStore s) => _s = s;
 
     public List<ClientUnit> All() => _s.ReadLatest("clientUnits",
-        "id, company_id, nome_unidade, cidade, estado, segmento, regiao, vendedor_id, cnpj",
+        "id, company_id, nome_unidade, cidade, estado, segmento, regiao, vendedor_id, cnpj, account_id",
         r => new ClientUnit
         {
             Id = Fmt.S(r, 0), CompanyId = Fmt.S(r, 1), NomeUnidade = Fmt.S(r, 2),
             Cidade = Fmt.S(r, 3), Estado = Fmt.S(r, 4), Segmento = Fmt.S(r, 5),
-            Regiao = Fmt.S(r, 6), VendedorId = Fmt.S(r, 7), Cnpj = Fmt.S(r, 8),
+            Regiao = Fmt.S(r, 6), VendedorId = Fmt.S(r, 7), Cnpj = Fmt.S(r, 8), AccountId = Fmt.S(r, 9),
         }, orderBy: "nome_unidade");
 
     public void Save(ClientUnit u) => _s.WriteRow("clientUnits", new KeyValuePair<string, object?>[]
     {
         new("id", u.Id), new("company_id", u.CompanyId), new("nome_unidade", u.NomeUnidade),
         new("cidade", u.Cidade), new("estado", u.Estado), new("segmento", u.Segmento),
-        new("regiao", u.Regiao), new("vendedor_id", u.VendedorId), new("cnpj", u.Cnpj),
+        new("regiao", u.Regiao), new("vendedor_id", u.VendedorId), new("cnpj", u.Cnpj), new("account_id", u.AccountId),
     });
+
+    /// <summary>
+    /// Apaga TODAS as plantas, deixando um marcador apagado: a entidade não fica "vazia"
+    /// (senão o seed de demonstração repovoaria na próxima inicialização).
+    /// </summary>
+    public void ClearAll()
+    {
+        _s.Clear("clientUnits");
+        _s.WriteRow("clientUnits", new KeyValuePair<string, object?>[] { new("id", "__base_limpa__") }, deleted: true);
+    }
 
     public void Delete(string id) => _s.WriteRow("clientUnits",
         new KeyValuePair<string, object?>[] { new("id", id) }, deleted: true);
@@ -169,7 +186,7 @@ public class InstalledBaseRepository
         "hp_fan_reference_id, plant_name, city, state, country, industry, process, site_unit, product_type, " +
         "brand, model_family, designation, contract_no, serial_no, client_ref_no, ga_drawing_no, application_type, " +
         "fans_per_boiler, product_company, install_year, operating_status, end_customer, client, client_country, " +
-        "project_name, ref_no, agent, tag, status_fonte, detalhe_aplicacao, aplicacao_fonte, fontes, id_afm_hsa, codigo_interno",
+        "project_name, ref_no, agent, tag, status_fonte, detalhe_aplicacao, aplicacao_fonte, fontes, id_afm_hsa, codigo_interno, id_equipamento",
         r => new InstalledBase
         {
             Id = Fmt.S(r, 0), ClientUnitId = Fmt.S(r, 1), EquipmentId = Fmt.S(r, 2),
@@ -186,7 +203,7 @@ public class InstalledBaseRepository
             ProjectName = Fmt.S(r, 32), RefNo = Fmt.S(r, 33), Agent = Fmt.S(r, 34),
             Tag = Fmt.S(r, 35),
             StatusFonte = Fmt.S(r, 36), DetalheAplicacao = Fmt.S(r, 37), AplicacaoFonte = Fmt.S(r, 38),
-            Fontes = Fmt.S(r, 39), IdAfmHsa = Fmt.S(r, 40), CodigoInterno = Fmt.S(r, 41),
+            Fontes = Fmt.S(r, 39), IdAfmHsa = Fmt.S(r, 40), CodigoInterno = Fmt.S(r, 41), IdEquipamento = Fmt.S(r, 42),
         });
 
     /// <summary>Exclui uma referência da base (marcação lógica, igual aos demais cadastros).</summary>
@@ -219,7 +236,7 @@ public class InstalledBaseRepository
         new("project_name", b.ProjectName), new("ref_no", b.RefNo), new("agent", b.Agent),
         new("status_fonte", b.StatusFonte), new("detalhe_aplicacao", b.DetalheAplicacao),
         new("aplicacao_fonte", b.AplicacaoFonte), new("fontes", b.Fontes),
-        new("id_afm_hsa", b.IdAfmHsa), new("codigo_interno", b.CodigoInterno),
+        new("id_afm_hsa", b.IdAfmHsa), new("codigo_interno", b.CodigoInterno), new("id_equipamento", b.IdEquipamento),
     });
 
     /// <summary>Exclui de uma vez todas as referências de uma planta (um único arquivo).</summary>

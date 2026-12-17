@@ -310,6 +310,11 @@ public class CommercialOfferItem
     // Ficam gravados como foram vistos ao montar a proposta, para auditoria.
     // NÃO aparecem no documento do cliente e nunca alteram o preço sozinhos.
     public string EquipmentId { get; set; } = "";
+    /// <summary>
+    /// O equipamento instalado da planta (InstalledBase.Id) a que o item se refere:
+    /// ao salvar, a proposta aparece em "Propostas abertas" na ficha dele. Vazio = não ligado.
+    /// </summary>
+    public string InstalledBaseId { get; set; } = "";
     public string PartNumber { get; set; } = "";
     public bool Nacionalizado { get; set; }
     /// <summary>Custo de referência (Valor BR da lista de Nacionalização); null = não disponível.</summary>

@@ -126,19 +126,10 @@ public partial class NovaOferta : IDisposable
             Avisa(!TraducaoDaProposta.TemTraducao(_o.ValidityText, _o.Idioma),
                 $"Validade sem tradução {para} (sai como digitada)", 2, "f-validade");
         }
-        Avisa(_o.Plantas.Count == 0, "Nenhuma planta (sai só a cidade da capa)", 2, "f-plantas");
-        for (var n = 0; n < _o.Plantas.Count; n++)
-        {
-            var pl = _o.Plantas[n];
-            Falta(!pl.Cadastrada && V(pl.Nome) && V(pl.Cidade), $"Planta {n + 1}: nome ou cidade", 2, "f-plantas");
-        }
+        Avisa(!_o.Plantas.Any(p => p.Cadastrada), "Cliente sem planta da base (escolha a planta na lista do Nome do cliente para gravar o contato e ligar os equipamentos)", 2, "f-cliente");
 
         // 3 — itens
         Falta(_items.Count == 0, "Nenhum item na proposta", 3, "f-itens");
-        var semModelo = _o.EquipamentosDaProposta.Count(e => !e.Cadastrado && V(e.Modelo));
-        Falta(semModelo > 0, $"{Plural(semModelo, "equipamento não cadastrado", "equipamentos não cadastrados")} sem modelo", 3, "f-equipamentos");
-        var semPlanta = _o.Plantas.Count > 1 ? _o.EquipamentosDaProposta.Count(e => V(e.PlantaId)) : 0;
-        Avisa(semPlanta > 0, $"{Plural(semPlanta, "equipamento", "equipamentos")} sem planta", 3, "f-equipamentos");
         if (_items.Any(Imp))
         {
             Falta(string.IsNullOrEmpty(_o.ImportacaoModo), "Importação: por total ou por item", 3, "f-importacao");
@@ -300,6 +291,7 @@ public partial class NovaOferta : IDisposable
         _idsGravados = agora;
         GravarReferenciasDeCusto(apagados);
         GravarListas();
+        GravarNaPlantaENosEquipamentos();
 
         _baseSalva = Foto();
         // a lista das anteriores ganha esta (a da etapa 1 relê tudo ao voltar lá)
@@ -542,17 +534,12 @@ public partial class NovaOferta : IDisposable
             .Take(14);
     }
 
-    private void ComecarPeloCliente(ChangeEventArgs e)
+    private void ComecarPeloCliente(ClientUnit u) => PedirConfirmacao(() =>
     {
-        var id = e.Value?.ToString() ?? "";
-        if (id.Length == 0) return;
-        PedirConfirmacao(() =>
-        {
-            if (_o.Id.Length > 0 || TemAlteracao) NovaComPadroes();
-            AdicionarPlantaDaBase(id);
-            IrParaEtapa(2);
-        });
-    }
+        if (_o.Id.Length > 0 || TemAlteracao) NovaComPadroes();
+        EscolherPlanta(u);
+        IrParaEtapa(2);
+    });
 
     private void ComecarEmBranco() => PedirConfirmacao(() =>
     {
@@ -848,7 +835,7 @@ public partial class NovaOferta : IDisposable
         return it.Description.StartsWith(prefixo, StringComparison.Ordinal) ? it.Description[prefixo.Length..] : it.Description;
     }
 
-    private void EscolherUnidade() => IrPara(new Pendencia("", 2, "f-plantas"));
+    private void EscolherUnidade() => IrPara(new Pendencia("", 2, "f-cliente"));
 
     /// <summary>
     /// Margem, risco ou negociação fora do padrão do segmento (o mesmo aviso do

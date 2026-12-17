@@ -8,6 +8,9 @@
 @inject InstalledBaseRepository Base
 @inject EquipmentRepository Equipamentos
 @inject IntelligenceService Intel
+@inject ContatoDaPlantaRepository Contatos
+@inject PropostaAbertaRepository Abertas
+@inject AuthenticationStateProvider Auth
 
 <PageTitle>Cliente · AFM HSA</PageTitle>
 
@@ -21,7 +24,7 @@ else
 {
     <div class="page-head">
         <div><h1>@NomeCliente(_u.CompanyId)</h1>
-            <p class="subtitle">@_u.NomeUnidade · @_u.Cidade/@_u.Estado · @_u.Segmento@(string.IsNullOrWhiteSpace(_u.Cnpj) ? "" : $" · CNPJ {_u.Cnpj}")</p></div>
+            <p class="subtitle">@_u.NomeUnidade · @_u.Cidade/@_u.Estado · @_u.Segmento@(string.IsNullOrWhiteSpace(_u.Cnpj) ? "" : $" · CNPJ {_u.Cnpj}")@(string.IsNullOrWhiteSpace(_u.AccountId) ? "" : $" · Accountid {_u.AccountId}")</p></div>
         <div class="page-actions">
             @if (!_editPlanta)
             {
@@ -104,6 +107,22 @@ else
         <div class="kpi k-ren"><div class="kpi-label">Valor potencial em aberto</div><div class="kpi-value" style="font-size:16px">@Fmt.Brl0(_opps.Sum(o => o.ValorEstimado))</div></div>
     </div>
 
+    <div class="tabs">
+        <button class="tab @(_aba == "equip" ? "active" : "")" @onclick='() => _aba = "equip"'>Equipamentos instalados (@_base.Count)</button>
+        <button class="tab @(_aba == "contatos" ? "active" : "")" @onclick='() => _aba = "contatos"'>Contatos da planta (@_contatos.Count)</button>
+        <button class="tab @(_aba == "abertas" ? "active" : "")" @onclick='() => _aba = "abertas"'>Propostas abertas (@_abertas.Count)</button>
+    </div>
+
+    @if (_aba == "contatos")
+    {
+        @AbaContatos
+    }
+    else if (_aba == "abertas")
+    {
+        @TabelaDeAbertas(_abertas, true)
+    }
+    else
+    {
     <div class="toolbar" style="margin-bottom:10px">
         <div class="dash-title" style="margin:0">Equipamentos instalados</div>
         <div style="flex:1"></div>
@@ -342,6 +361,12 @@ else
                         <span class="eq-sit @(ligado ? "eq-on" : "eq-off")">
                             <span class="eq-dot"></span>@(ligado ? "Em operação" : "Parado")
                         </span>
+                        @{ var abertasDoEq = _abertas.Where(a => a.EquipamentoId == b.Id).ToList(); }
+                        @if (abertasDoEq.Count > 0)
+                        {
+                            <button class="btn-link eq-abertas" title="Propostas abertas para este equipamento"
+                                    @onclick="() => _abertasDe = _abertasDe == b.Id ? null : b.Id">📄 @abertasDoEq.Count proposta@(abertasDoEq.Count == 1 ? "" : "s") aberta@(abertasDoEq.Count == 1 ? "" : "s")</button>
+                        }
 
                         <div class="eq-acoes">
                             <button class="ico ico-edit" title="Editar os dados desta unidade"
@@ -390,6 +415,10 @@ else
                             }
                         </div>
                     </div>
+                    @if (_abertasDe == b.Id)
+                    {
+                        <div class="eq-abertas-lista">@TabelaDeAbertas(_abertas.Where(a => a.EquipamentoId == b.Id).ToList(), false)</div>
+                    }
                 }
             }
         </div>
@@ -421,6 +450,7 @@ else
             @if (_opps.Count == 0) { <tr><td colspan="5" class="empty">Sem oportunidades abertas.</td></tr> }
         </tbody>
     </table>
+    }
 }
 
 @code {
@@ -475,7 +505,135 @@ else
     }
     private List<UnidadeForm> _unidades = new() { new UnidadeForm() };
 
-    protected override void OnInitialized() => Carregar();
+    protected override async Task OnInitializedAsync()
+    {
+        _usuario = (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name ?? "";
+        Carregar();
+    }
+
+    // ---- abas: equipamentos, contatos da planta e propostas abertas ------
+    private string _aba = "equip";
+    private string _usuario = "";
+    private List<ContatoDaPlanta> _contatos = new();
+    private List<PropostaAberta> _abertas = new();
+    private string? _abertasDe;
+    private ContatoDaPlanta? _cEdit;
+    private string? _cErro, _cConfirmar;
+
+    private RenderFragment AbaContatos => __builder =>
+    {
+        <div class="toolbar" style="margin-bottom:10px">
+            <div class="dash-title" style="margin:0">Contatos da planta</div>
+            <span class="nota">quem é o cliente nas propostas desta planta: gravados ao salvar a proposta (com o Nº do CRM) ou digitados aqui</span>
+            <div style="flex:1"></div>
+            @if (_cEdit is null) { <button class="btn-primary" @onclick="() => { _cEdit = new ContatoDaPlanta { PlantaId = _u!.Id }; _cErro = null; }">+ Novo contato</button> }
+        </div>
+        @if (_cEdit is { } c)
+        {
+            <div class="panel" style="margin-bottom:14px">
+                <div class="form3">
+                    <label>Nome (A/C) <input class="cell" @bind="c.Nome" /></label>
+                    <label>E-mail <input class="cell" type="email" @bind="c.Email" /></label>
+                    <label>Telefone <input class="cell" placeholder="+55 …" @bind="c.Telefone" /></label>
+                    <label>Projeto <input class="cell" @bind="c.Projeto" /></label>
+                    <label>Nº do CRM (nossa referência) <input class="cell" @bind="c.Crm" /></label>
+                </div>
+                @if (_cErro is not null) { <div class="alert-error" style="margin-top:10px">@_cErro</div> }
+                <div class="toolbar" style="margin-top:12px;margin-bottom:0">
+                    <button class="btn-primary" @onclick="SalvarContato">Salvar contato</button>
+                    <button class="btn-ghost" @onclick="() => _cEdit = null">Cancelar</button>
+                </div>
+            </div>
+        }
+        <div class="tabela-rolante">
+        <table class="grid">
+            <thead><tr><th>Nome (A/C)</th><th>E-mail</th><th>Telefone</th><th>Projeto</th><th>Nº do CRM</th><th>Data</th><th>Por</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var ct in _contatos)
+                {
+                    var x = ct;
+                    <tr>
+                        <td><strong>@Dash(x.Nome)</strong></td>
+                        <td>@if (x.Email.Length > 0) { <a href="@($"mailto:{x.Email}")">@x.Email</a> } else { <span>—</span> }</td>
+                        <td class="nowrap">@Dash(x.Telefone)</td>
+                        <td>@Dash(x.Projeto)</td>
+                        <td class="nowrap">@if (x.PropostaId.Length > 0) { <a class="btn-link" href="@($"/gerar-proposta/{x.PropostaId}")">@Dash(x.Crm)</a> } else { @Dash(x.Crm) }</td>
+                        <td class="nowrap">@(x.Data.Length > 0 ? Fmt.Date(x.Data) : "—")</td>
+                        <td>@Dash(x.Usuario)</td>
+                        <td class="nowrap">
+                            <button class="btn-link" @onclick="() => { _cEdit = new ContatoDaPlanta { Id = x.Id, PlantaId = x.PlantaId, Nome = x.Nome, Email = x.Email, Telefone = x.Telefone, Projeto = x.Projeto, Crm = x.Crm, PropostaId = x.PropostaId, Data = x.Data, Usuario = x.Usuario }; _cErro = null; }">editar</button>
+                            @if (_cConfirmar == x.Id)
+                            {
+                                <button class="btn-link perigo" @onclick="() => ExcluirContato(x)">confirmar</button>
+                                <button class="btn-link" @onclick="() => _cConfirmar = null">não</button>
+                            }
+                            else { <button class="btn-link perigo" @onclick="() => _cConfirmar = x.Id">excluir</button> }
+                        </td>
+                    </tr>
+                }
+                @if (_contatos.Count == 0) { <tr><td colspan="8" class="empty">Nenhum contato ainda: eles entram ao salvar uma proposta desta planta, ou use "+ Novo contato".</td></tr> }
+            </tbody>
+        </table>
+        </div>
+    };
+
+    private RenderFragment TabelaDeAbertas(List<PropostaAberta> lista, bool comEquipamento) => __builder =>
+    {
+        <div class="tabela-rolante">
+        <table class="grid">
+            <thead><tr>
+                @if (comEquipamento) { <th>Equipamento</th> }
+                <th>Part Number</th><th>Descrição</th><th>Modelo</th><th>Serial Number</th><th>TAG</th><th>Data</th><th>Nº do CRM</th>
+                <th class="right">Valor líquido do item</th><th>Contato</th>
+            </tr></thead>
+            <tbody>
+                @foreach (var a in lista.OrderByDescending(a => a.Data))
+                {
+                    <tr>
+                        @if (comEquipamento) { <td class="nowrap">@RotuloDoEquipamento(a.EquipamentoId)</td> }
+                        <td class="nowrap"><strong>@Dash(a.PartNumber)</strong></td>
+                        <td>@Dash(a.Descricao)</td>
+                        <td class="nowrap">@Dash(a.Modelo)</td>
+                        <td class="nowrap">@Dash(a.SerialNumber)</td>
+                        <td class="nowrap">@Dash(a.Tag)</td>
+                        <td class="nowrap">@(a.Data.Length > 0 ? Fmt.Date(a.Data) : "—")</td>
+                        <td class="nowrap"><a class="btn-link" href="@($"/gerar-proposta/{a.PropostaId}")">@Dash(a.Crm)</a></td>
+                        <td class="right nowrap">@Moedas.Dinheiro(Moedas.Ler(a.Moeda), a.ValorLiquido)</td>
+                        <td>@Dash(a.Contato)</td>
+                    </tr>
+                }
+                @if (lista.Count == 0) { <tr><td colspan="@(comEquipamento ? 10 : 9)" class="empty">Nenhuma proposta aberta: ao salvar uma proposta com o item ligado a um equipamento desta planta, ela aparece aqui.</td></tr> }
+            </tbody>
+        </table>
+        </div>
+    };
+
+    private string RotuloDoEquipamento(string ibId)
+    {
+        var b = _base.FirstOrDefault(x => x.Id == ibId);
+        if (b is null) return "—";
+        var modelo = CatalogoDe(b.EquipmentId).Modelo;
+        return string.Join(" · ", new[] { modelo, b.Tag, b.SerialNo }.Where(s => !string.IsNullOrWhiteSpace(s)));
+    }
+
+    private void SalvarContato()
+    {
+        if (_cEdit is null) return;
+        if (_cEdit.Nome.Trim().Length == 0 && _cEdit.Email.Trim().Length == 0 && _cEdit.Telefone.Trim().Length == 0)
+        { _cErro = "Informe pelo menos o nome, o e-mail ou o telefone."; return; }
+        if (_cEdit.Data.Length == 0) _cEdit.Data = DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        if (_cEdit.Usuario.Length == 0) _cEdit.Usuario = _usuario;
+        Contatos.Save(_cEdit);
+        _cEdit = null;
+        _contatos = Contatos.DaPlanta(_u!.Id);
+    }
+
+    private void ExcluirContato(ContatoDaPlanta c)
+    {
+        Contatos.Delete(c.Id);
+        _cConfirmar = null;
+        _contatos = Contatos.DaPlanta(_u!.Id);
+    }
 
     private void Carregar()
     {
@@ -493,6 +651,9 @@ else
         _modelosCount = _base.Select(b => b.EquipmentId).Distinct().Count();
         _opps = Intel.OpenOpportunities().Where(o => o.ClientUnitId == _u.Id)
             .OrderBy(o => o.DataPrevista, StringComparer.Ordinal).ToList();
+        _contatos = Contatos.DaPlanta(_u.Id);
+        var ids = _base.Select(b => b.Id).ToHashSet();
+        _abertas = Abertas.All().Where(a => a.PlantaId == _u.Id || ids.Contains(a.EquipamentoId)).ToList();
     }
 
     private string NomeCliente(string companyId) =>

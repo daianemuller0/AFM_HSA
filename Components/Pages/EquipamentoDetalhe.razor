@@ -13,6 +13,7 @@
 @inject SalespersonRepository Vendedores
 @inject ImportService Importer
 @inject IntelligenceService Intel
+@inject PropostaAbertaRepository Abertas
 @inject IJSRuntime JS
 @inject Microsoft.Extensions.Configuration.IConfiguration Config
 
@@ -121,6 +122,34 @@ else
             @if (_base.Count == 0) { <tr><td colspan="7" class="empty">Não instalado.</td></tr> }
         </tbody>
     </table>
+
+    var idsInstalados = _base.Select(b => b.Id).ToHashSet();
+    var abertas = Abertas.All().Where(a => idsInstalados.Contains(a.EquipamentoId)).OrderByDescending(a => a.Data).ToList();
+    <div class="dash-title">Propostas abertas
+        <span style="margin-left:8px;font-size:12px;font-weight:600;color:var(--muted)">os itens de proposta ligados a um equipamento instalado deste modelo (gravados ao salvar a proposta)</span>
+    </div>
+    <div class="tabela-rolante" style="margin-bottom:20px">
+    <table class="grid">
+        <thead><tr><th>Cliente / Unidade</th><th>Part Number</th><th>Descrição</th><th>Serial Number</th><th>TAG</th><th>Data</th><th>Nº do CRM</th><th class="right">Valor líquido do item</th><th>Contato</th></tr></thead>
+        <tbody>
+            @foreach (var a in abertas)
+            {
+                <tr>
+                    <td>@(a.PlantaId.Length > 0 ? $"{Intel.ClienteDaUnidade(a.PlantaId)} — {Intel.UnitNome(a.PlantaId)}" : "—")</td>
+                    <td class="nowrap"><strong>@Txt(a.PartNumber)</strong></td>
+                    <td>@Txt(a.Descricao)</td>
+                    <td class="nowrap">@Txt(a.SerialNumber)</td>
+                    <td class="nowrap">@Txt(a.Tag)</td>
+                    <td class="nowrap">@(a.Data.Length > 0 ? Fmt.Date(a.Data) : "—")</td>
+                    <td class="nowrap"><a class="btn-link" href="@($"/gerar-proposta/{a.PropostaId}")">@Txt(a.Crm)</a></td>
+                    <td class="right nowrap">@Moedas.Dinheiro(Moedas.Ler(a.Moeda), a.ValorLiquido)</td>
+                    <td>@Txt(a.Contato)</td>
+                </tr>
+            }
+            @if (abertas.Count == 0) { <tr><td colspan="9" class="empty">Nenhuma proposta aberta para os equipamentos deste modelo.</td></tr> }
+        </tbody>
+    </table>
+    </div>
 
     <div class="dash-title">Regras técnicas de troca (peças e ciclos)
         <span style="margin-left:8px;font-size:12px;font-weight:600;color:var(--muted)">
