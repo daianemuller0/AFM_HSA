@@ -8,6 +8,8 @@
 @inject InstalledBaseRepository Base
 @inject IntelligenceService Intel
 @inject ExclusaoDaBaseDeClientes Exclusao
+@inject ExportacaoDaBase Exportacao
+@inject IJSRuntime JS
 
 <PageTitle>Clientes e Unidades · AFM HSA</PageTitle>
 
@@ -50,6 +52,8 @@ else
     <div style="flex:1"></div>
     @if (_adm)
     {
+        <button class="btn-ghost" disabled="@_exportando" title="Só o administrador: baixa a base inteira em Excel, no formato da importação (dá para editar e importar de volta)"
+                @onclick="ExportarBase">@(_exportando ? "Gerando…" : "⬇ Exportar a base")</button>
         <button class="btn-ghost perigo" title="Só o administrador: apaga clientes, plantas e base instalada (com senha); antes, grava o backup na pasta de dados"
                 @onclick="() => { _excluindo = true; _senha = string.Empty; _erroExcluir = null; }">🗑 Excluir a base</button>
     }
@@ -65,6 +69,7 @@ else
         <div>
             <strong>Excluir a base inteira: @_empresas.Count cliente(s), @_all.Count planta(s) e @_equipCount.Values.Sum() equipamento(s).</strong>
             Antes de apagar, o sistema grava o backup na pasta de dados (<code>@Exclusao.PastaDosBackups</code>).
+            Se quiser uma cópia em Excel, use antes "⬇ Exportar a base".
             Depois, suba a base nova em Dados e Importação → Base instalada. Os contatos das plantas e as posições no mapa
             ficam: com o mesmo Accountid, a planta volta ligada a eles.
         </div>
@@ -293,6 +298,25 @@ else
     private bool _adm, _excluindo;
     private string _senha = "", _usuarioLogado = "";
     private string? _erroExcluir;
+
+    private bool _exportando;
+
+    private async Task ExportarBase()
+    {
+        // confere de novo na hora: só o administrador
+        if (AuthState is null || !Acessos.EhAdm((await AuthState).User)) { _msg = "Só o administrador pode exportar a base."; return; }
+        _exportando = true;
+        StateHasChanged();
+        try
+        {
+            var r = await Task.Run(Exportacao.Gerar);
+            await JS.InvokeVoidAsync("appDownload", ExportacaoDaBase.NomeDoArquivo(), ExportacaoDaBase.TipoMime, Convert.ToBase64String(r.Arquivo));
+            _msg = $"Base exportada: {r.Plantas} planta(s), {r.Equipamentos} equipamento(s) e {r.Contatos} contato(s). " +
+                   "A aba \"Base instalada\" está no formato da importação: dá para editar e importar de volta (atualiza os mesmos registros pelo Accountid e pelo ID equipamento).";
+        }
+        catch (Exception ex) { _msg = "Não deu para exportar a base: " + ex.Message; }
+        finally { _exportando = false; }
+    }
 
     private async Task ExcluirBase()
     {
