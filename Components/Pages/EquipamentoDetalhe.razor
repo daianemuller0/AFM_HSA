@@ -113,7 +113,7 @@ else
                     <td>@Intel.ClienteDaUnidade(b.ClientUnitId) — @Intel.UnitNome(b.ClientUnitId)</td>
                     <td class="nowrap">@Txt(b.Tag)</td>
                     <td class="nowrap">@Txt(b.SerialNo)</td>
-                    <td class="right">@b.Quantidade</td>
+                    <td class="right">@b.Unidades</td>
                     <td>@(b.AnoInstalacao > 0 ? b.AnoInstalacao.ToString() : "—")</td>
                     <td>@Cap(b.Status)</td>
                     <td><span class="badge @CritClass(b.Criticidade)">@Cap(b.Criticidade)</span></td>
@@ -763,7 +763,7 @@ else
         _unidades = Unidades.All().OrderBy(u => u.NomeUnidade, StringComparer.OrdinalIgnoreCase).ToList();
         _vendedores = Vendedores.All().Where(v => v.Ativo)
             .OrderBy(v => v.Nome, StringComparer.OrdinalIgnoreCase).ToList();
-        _qtd = _base.Sum(b => b.Quantidade);
+        _qtd = _base.Sum(b => b.Unidades);
         _pecasCriticas = _parts.Count(p => p.Critica);
         _pot24 = Intel.OpenOpportunities()
             .Where(o => o.EquipmentId == _e.Id && o.DiasAteJanela <= 730)

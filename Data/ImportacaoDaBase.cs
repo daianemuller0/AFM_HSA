@@ -8,7 +8,8 @@ namespace AfmHsa.Data;
 /// equipamentos): Accountid, ID equipamento, Segmento, Cliente, Site, Cidade, UF, País, Tipo, Fabricante,
 /// Modelo, Nº referência, Nº de série, Tag / item, Ano, Situação (campo),
 /// Status (fonte), Aplicação, Detalhe da aplicação, Aplicação na fonte,
-/// Fontes, ID AFM_HSA, Código interno e Endereço (a última).
+/// Fontes, ID AFM_HSA, Código interno, Endereço e Quantidade (quantos
+/// equipamentos iguais a linha representa; vazia = 1).
 ///
 /// O Accountid é o código da planta: as linhas com o mesmo Accountid são a
 /// mesma planta, e reimportar com outro nome atualiza a planta (o código fica
@@ -32,7 +33,7 @@ public static class ImportacaoDaBase
     {
         "Accountid", "ID equipamento", "Segmento", "Cliente", "Site", "Cidade", "UF", "País", "Tipo", "Fabricante", "Modelo", "Nº referência",
         "Nº de série", "Tag / item", "Ano", "Situação (campo)", "Status (fonte)", "Aplicação", "Detalhe da aplicação",
-        "Aplicação na fonte", "Fontes", "ID AFM_HSA", "Código interno", "Endereço",
+        "Aplicação na fonte", "Fontes", "ID AFM_HSA", "Código interno", "Endereço", "Quantidade",
     };
 
     /// <summary>As colunas que identificam a planta: nenhuma é obrigatória, mas a linha sem alguma fica listada como incompleta.</summary>
@@ -131,6 +132,8 @@ public static class ImportacaoDaBase
         ["id afmhsa"] = "id afm hsa",
         ["endereco completo"] = "endereco", ["logradouro"] = "endereco", ["address"] = "endereco", ["direccion"] = "endereco", ["rua"] = "endereco",
         ["country"] = "pais",
+        ["qtd"] = "quantidade", ["qtde"] = "quantidade", ["quant"] = "quantidade", ["quantity"] = "quantidade", ["qty"] = "quantidade",
+        ["qtd de equipamentos"] = "quantidade", ["quantidade de equipamentos"] = "quantidade",
     };
 
     private static string ChaveDoCabecalho(string s) { var k = ChaveDaColuna(s); return Apelidos.TryGetValue(k, out var a) ? a : k; }
@@ -461,7 +464,7 @@ public static class ImportacaoDaBase
             registros.Add(R(
                 ("id", id),
                 ("client_unit_id", unidadeId), ("equipment_id", eqId ?? ""),
-                ("quantidade", "1"), ("ano_instalacao", int.TryParse(ano, out var a) ? a.ToString() : ""),
+                ("quantidade", QuantidadeDa(l["Quantidade"]).ToString(System.Globalization.CultureInfo.InvariantCulture)), ("ano_instalacao", int.TryParse(ano, out var a) ? a.ToString() : ""),
                 ("criticidade", "média"), ("status", StatusDoMotor(situacao)), ("vendedor_id", ""),
                 ("hp_fan_reference_id", ""), ("plant_name", siteDaPlanta),
                 ("city", planta is not null && locais.ContainsKey(planta.Chave) ? planta.Cidade : l.Cidade),
@@ -501,6 +504,14 @@ public static class ImportacaoDaBase
         foreach (var p in new[] { "inativ", "desativ", "parad", "sucat", "fora de operacao", "desmont", "baixad", "removid" })
             if (s.Contains(p)) return "inativo";
         return "ativo";
+    }
+
+    /// <summary>"3", "3,0", "3 un" → 3; vazia ou inválida → 1.</summary>
+    public static int QuantidadeDa(string? texto)
+    {
+        var t = new string((texto ?? "").Trim().TakeWhile(c => char.IsDigit(c) || c is ',' or '.').ToArray()).Replace(',', '.');
+        return decimal.TryParse(t, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var q) && q >= 1
+            ? (int)Math.Round(q) : 1;
     }
 
     public static string RegiaoDa(string uf) => (uf ?? "").Trim().ToUpperInvariant() switch

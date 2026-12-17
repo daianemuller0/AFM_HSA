@@ -89,7 +89,10 @@ public class InstalledBase
     // quebrar o restante do sistema.
     public string ClientUnitId { get; set; } = "";
     public string EquipmentId { get; set; } = "";
+    /// <summary>Quantos equipamentos iguais esta linha representa (a coluna Quantidade da planilha; 0 = 1).</summary>
     public int Quantidade { get; set; }
+    /// <summary>A quantidade para contar (no mínimo 1).</summary>
+    public int Unidades => Math.Max(Quantidade, 1);
     public int AnoInstalacao { get; set; }
     public string Criticidade { get; set; } = "";
     public string Status { get; set; } = "";

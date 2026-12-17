@@ -369,7 +369,7 @@ else
         _vendedores = todosVendedores.Where(v => v.Ativo).ToList();
         _nomeVendedor = todosVendedores.GroupBy(v => v.Id).ToDictionary(g => g.Key, g => g.First().Nome);
         _nomeEmpresa = _empresas.ToDictionary(c => c.Id, c => c.Nome);
-        _equipCount = Base.All().GroupBy(b => b.ClientUnitId).ToDictionary(g => g.Key, g => g.Count());
+        _equipCount = Base.All().GroupBy(b => b.ClientUnitId).ToDictionary(g => g.Key, g => g.Sum(b => b.Unidades));
         var open = Intel.OpenOpportunities();
         _oppCount = open.GroupBy(o => o.ClientUnitId).ToDictionary(g => g.Key, g => g.Count());
         _oppValor = open.GroupBy(o => o.ClientUnitId).ToDictionary(g => g.Key, g => g.Sum(o => o.ValorEstimado));

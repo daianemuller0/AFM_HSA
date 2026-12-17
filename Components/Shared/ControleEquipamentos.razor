@@ -11,15 +11,15 @@
 <div class="kpis kpis-3" style="margin-bottom:16px">
     <div class="kpi click @(_situacao == "" ? "active" : "")" @onclick='() => _situacao = ""'>
         <div class="kpi-label">Equipamentos na base</div>
-        <div class="kpi-value">@Todos.Count</div>
+        <div class="kpi-value">@Todos.Sum(b => b.Unidades)</div>
     </div>
     <div class="kpi click k-ok @(_situacao == "ativo" ? "active" : "")" @onclick='() => _situacao = "ativo"'>
         <div class="kpi-label">Em operação</div>
-        <div class="kpi-value" style="color:#15803d">@Todos.Count(EmOperacao)</div>
+        <div class="kpi-value" style="color:#15803d">@Todos.Where(EmOperacao).Sum(b => b.Unidades)</div>
     </div>
     <div class="kpi click k-aten @(_situacao == "inativo" ? "active" : "")" @onclick='() => _situacao = "inativo"'>
         <div class="kpi-label">Parados</div>
-        <div class="kpi-value" style="color:#b45309">@Todos.Count(b => !EmOperacao(b))</div>
+        <div class="kpi-value" style="color:#b45309">@Todos.Where(b => !EmOperacao(b)).Sum(b => b.Unidades)</div>
     </div>
 </div>
 
@@ -61,7 +61,7 @@
 </div>
 
 <div class="resumo-filtro">
-    <strong>@Filtrados.Count</strong> equipamento(s)
+    <strong>@Filtrados.Sum(b => b.Unidades)</strong> equipamento(s)
     em <strong>@Filtrados.Select(b => b.ClientUnitId).Distinct().Count()</strong> planta(s)
     · <strong>@Agrupados.Count()</strong> modelo(s) diferente(s)
     @if (TemFiltro) { <span class="resumo-tag">filtro ativo</span> }
@@ -71,8 +71,8 @@
 {
     var eq = CatalogoDe(grupo.Key);
     var total = grupo.Sum(b => Math.Max(1, b.Quantidade));
-    var operando = grupo.Count(EmOperacao);
-    var parados = grupo.Count() - operando;
+    var operando = grupo.Where(EmOperacao).Sum(b => b.Unidades);
+    var parados = grupo.Sum(b => b.Unidades) - operando;
     var plantas = grupo.Select(b => b.ClientUnitId).Distinct().Count();
 
     <div class="eq-card">

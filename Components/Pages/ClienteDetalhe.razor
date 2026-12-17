@@ -113,12 +113,12 @@ else
     <div class="kpis">
         <div class="kpi"><div class="kpi-label">Segmento</div><div class="kpi-value" style="font-size:16px">@Dash(_u.Segmento)</div></div>
         <div class="kpi"><div class="kpi-label">Vendedor responsável</div><div class="kpi-value" style="font-size:15px">@Intel.SalespersonName(_u.VendedorId)</div></div>
-        <div class="kpi"><div class="kpi-label">Equipamentos</div><div class="kpi-value">@_base.Count</div></div>
+        <div class="kpi"><div class="kpi-label">Equipamentos</div><div class="kpi-value">@_base.Sum(b => b.Unidades)</div></div>
         <div class="kpi k-ren"><div class="kpi-label">Valor potencial em aberto</div><div class="kpi-value" style="font-size:16px">@Fmt.Brl0(_opps.Sum(o => o.ValorEstimado))</div></div>
     </div>
 
     <div class="tabs">
-        <button class="tab @(_aba == "equip" ? "active" : "")" @onclick='() => _aba = "equip"'>Equipamentos instalados (@_base.Count)</button>
+        <button class="tab @(_aba == "equip" ? "active" : "")" @onclick='() => _aba = "equip"'>Equipamentos instalados (@_base.Sum(b => b.Unidades))</button>
         <button class="tab @(_aba == "contatos" ? "active" : "")" @onclick='() => _aba = "contatos"'>Contatos da planta (@_contatos.Count)</button>
         <button class="tab @(_aba == "abertas" ? "active" : "")" @onclick='() => _aba = "abertas"'>Propostas abertas (@_abertas.Count)</button>
     </div>
@@ -143,8 +143,8 @@ else
     </div>
 
     <div class="toolbar" style="margin-bottom:12px">
-        <span class="badge st-ok">@_base.Count(EmOperacao) em operação</span>
-        <span class="badge st-plan">@_base.Count(b => !EmOperacao(b)) parado(s)</span>
+        <span class="badge st-ok">@_base.Where(EmOperacao).Sum(b => b.Unidades) em operação</span>
+        <span class="badge st-plan">@_base.Where(b => !EmOperacao(b)).Sum(b => b.Unidades) parado(s)</span>
         <span class="badge st-atencao">@_modelosCount modelo(s)</span>
         <div style="flex:1"></div>
         <input class="cell" style="max-width:240px" placeholder="Buscar tag, série, modelo…"
@@ -256,8 +256,8 @@ else
     @foreach (var grupo in Agrupados)
     {
         var eq = CatalogoDe(grupo.Key);
-        var total = grupo.Count();
-        var operando = grupo.Count(EmOperacao);
+        var total = grupo.Sum(b => b.Unidades);
+        var operando = grupo.Where(EmOperacao).Sum(b => b.Unidades);
         var parados = total - operando;
         <div class="eq-card">
             <div class="eq-head">
@@ -304,6 +304,7 @@ else
                             <label>Tag <input class="cell" placeholder="Ex.: VE-101" @bind="_eTag" /></label>
                             <label>Nº de série <input class="cell" @bind="_eSerial" /></label>
                             <label>Ano de instalação <input class="cell num" type="number" @bind="_eAno" /></label>
+                            <label>Quantidade <input class="cell num" type="number" min="1" @bind="_eQtd" /></label>
                             <label>Situação
                                 <select class="cell" @bind="_eOperando">
                                     <option value="true">Em operação</option>
@@ -352,6 +353,10 @@ else
                             {
                                 <span class="val">@b.SerialNo</span>
                             }
+                        </div>
+                        <div class="eq-campo curto">
+                            <span class="rot">Qtd</span>
+                            <span class="val">@b.Unidades</span>
                         </div>
                         <div class="eq-campo curto">
                             <span class="rot">Ano</span>
@@ -489,7 +494,7 @@ else
     // edição de uma unidade
     private string? _editId;
     private string _eTag = "", _eSerial = "", _eCrit = "média";
-    private int _eAno;
+    private int _eAno, _eQtd = 1;
     private bool _eOperando = true;
 
     // edição da planta
@@ -715,6 +720,7 @@ else
         _eTag = b.Tag;
         _eSerial = b.SerialNo;
         _eAno = b.AnoInstalacao;
+        _eQtd = b.Unidades;
         _eCrit = string.IsNullOrWhiteSpace(b.Criticidade) ? "média" : b.Criticidade;
         _eOperando = EmOperacao(b);
     }
@@ -733,6 +739,7 @@ else
         b.Designation = tag;
         b.SerialNo = (_eSerial ?? "").Trim();
         b.AnoInstalacao = _eAno;
+        b.Quantidade = Math.Max(_eQtd, 1);
         b.InstallYear = _eAno > 0 ? _eAno.ToString() : "";
         b.Criticidade = _eCrit;
         b.Status = _eOperando ? "ativo" : "inativo";
