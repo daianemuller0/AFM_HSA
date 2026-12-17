@@ -99,9 +99,51 @@ public partial class NovaOferta
 
     // ---- os equipamentos instalados da planta da proposta ----
 
-    /// <summary>Os equipamentos instalados na planta escolhida no campo do cliente.</summary>
-    private List<InstalledBase> EquipsDaPlanta() => _unitId.Length == 0 ? new()
-        : _base.Where(b => b.ClientUnitId == _unitId).OrderBy(b => ModeloDoInstalado(b)).ThenBy(b => b.Tag).ToList();
+    /// <summary>As plantas da base que estão na proposta (a principal primeiro).</summary>
+    private List<ClientUnit> PlantasDaPropostaNaBase() => _o.Plantas.Where(p => p.Cadastrada)
+        .Select(p => _units.FirstOrDefault(u => u.Id == p.UnitId)).Where(u => u is not null).Select(u => u!).ToList();
+
+    /// <summary>A planta do item: a escolhida nele (se ainda está na proposta); senão a principal.</summary>
+    private string PlantaDoItemId(CommercialOfferItem it) =>
+        it.PlantaUnitId.Length > 0 && _o.Plantas.Any(p => p.UnitId == it.PlantaUnitId) ? it.PlantaUnitId : _unitId;
+
+    private ClientUnit? PlantaDoItemNaBase(CommercialOfferItem it) => _units.FirstOrDefault(u => u.Id == PlantaDoItemId(it));
+
+    /// <summary>Os equipamentos instalados na planta do item (só os dela).</summary>
+    private List<InstalledBase> EquipsDaPlanta(CommercialOfferItem it)
+    {
+        var planta = PlantaDoItemId(it);
+        return planta.Length == 0 ? new()
+            : _base.Where(b => b.ClientUnitId == planta).OrderBy(b => ModeloDoInstalado(b)).ThenBy(b => b.Tag).ToList();
+    }
+
+    /// <summary>Trocar a planta do item: o equipamento de outra planta deixa de valer. "__nova__" abre a busca para acrescentar uma planta.</summary>
+    private void MudarPlantaDoItem(CommercialOfferItem it, ChangeEventArgs e)
+    {
+        var v = e.Value?.ToString() ?? "";
+        if (v == "__nova__") { _novaPlantaDoItem = it; _buscaNovaPlanta = ""; return; }
+        DefinirPlantaDoItem(it, v);
+    }
+
+    private void DefinirPlantaDoItem(CommercialOfferItem it, string unitId)
+    {
+        it.PlantaUnitId = unitId == _unitId ? "" : unitId;
+        if (InstaladoDoItem(it) is { } ib && ib.ClientUnitId != PlantaDoItemId(it))
+        {
+            it.InstalledBaseId = ""; it.SerialNumber = ""; it.Tag = ""; it.Modelo = "";
+        }
+    }
+
+    /// <summary>O item que está escolhendo uma planta que ainda não está na proposta (a busca aparece nele).</summary>
+    private CommercialOfferItem? _novaPlantaDoItem;
+    private string _buscaNovaPlanta = "";
+
+    private void PlantaNovaParaOItem(ClientUnit u)
+    {
+        AdicionarOutraPlanta(u);
+        if (_novaPlantaDoItem is { } it) DefinirPlantaDoItem(it, u.Id);
+        _novaPlantaDoItem = null;
+    }
 
     private string ModeloDoInstalado(InstalledBase b) =>
         b.EquipmentId.Length > 0 && _equipamentos.FirstOrDefault(e => e.Id == b.EquipmentId) is { } e && e.Modelo.Trim().Length > 0 ? e.Modelo.Trim() : b.ModelFamily.Trim();
@@ -118,6 +160,7 @@ public partial class NovaOferta
     private void LigarAoInstalado(CommercialOfferItem it, InstalledBase b)
     {
         it.InstalledBaseId = b.Id;
+        it.PlantaUnitId = b.ClientUnitId == _unitId ? "" : b.ClientUnitId;
         it.EquipmentId = "";
         it.Modelo = ModeloDoInstalado(b);
         it.SerialNumber = b.SerialNo.Trim();
@@ -144,7 +187,7 @@ public partial class NovaOferta
     {
         _neErro = null;
         if (_novoEqDoItem is not { } it) return;
-        var planta = _units.FirstOrDefault(u => u.Id == _unitId);
+        var planta = PlantaDoItemNaBase(it);
         if (planta is null) { _neErro = "Escolha antes a planta no campo Nome do cliente (etapa 2)."; return; }
         var modelo = _neModelo.Trim();
         if (modelo.Length == 0) { _neErro = "Informe o modelo do equipamento."; return; }
@@ -202,7 +245,7 @@ public partial class NovaOferta
         var t = (e.Value?.ToString() ?? "").Trim();
         if (t.Length == 0) { it.EquipmentId = ""; it.Modelo = ""; it.InstalledBaseId = ""; return; }
         // um equipamento instalado da planta (escolhido na lista): o item fica ligado a ele
-        if (EquipsDaPlanta().FirstOrDefault(b => Textos.Igual(RotuloDoInstalado(b), t)) is { } ib)
+        if (EquipsDaPlanta(it).FirstOrDefault(b => Textos.Igual(RotuloDoInstalado(b), t)) is { } ib)
         {
             LigarAoInstalado(it, ib);
             return;
@@ -222,15 +265,22 @@ public partial class NovaOferta
         if (!novo) LigarAoEquipamento(it);
     }
 
-    /// <summary>A lista do campo Equipamento: os da proposta primeiro, depois os modelos já usados por alguém.</summary>
+    /// <summary>
+    /// A lista do campo Equipamento do item: com planta, só os equipamentos instalados
+    /// nela; sem planta (cliente fora da base), os da proposta e os modelos já usados.
+    /// </summary>
+    private IEnumerable<(string Valor, string Rotulo)> OpcoesDoItem(CommercialOfferItem it)
+    {
+        if (PlantaDoItemId(it).Length == 0) return OpcoesDeEquipamento();
+        var planta = PlantaDoItemNaBase(it)?.NomeUnidade ?? "";
+        return EquipsDaPlanta(it).Select(b => (RotuloDoInstalado(b), planta + (b.ApplicationType.Trim().Length > 0 ? " · " + b.ApplicationType.Trim() : "")))
+            .DistinctBy(x => x.Item1, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A lista de modelos (sem planta): os da proposta primeiro, depois os modelos já usados por alguém.</summary>
     private IEnumerable<(string Valor, string Rotulo)> OpcoesDeEquipamento()
     {
         var vistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var b in EquipsDaPlanta())
-        {
-            var v = RotuloDoInstalado(b);
-            if (vistos.Add(v)) yield return (v, "instalado nesta planta" + (b.ApplicationType.Trim().Length > 0 ? " · " + b.ApplicationType.Trim() : ""));
-        }
         foreach (var eq in _o.EquipamentosDaProposta.Where(x => (x.Modelo ?? "").Trim().Length > 0))
         {
             var v = RotuloCurto(eq);

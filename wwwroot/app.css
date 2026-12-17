@@ -2129,3 +2129,14 @@ tr.td-editando td { background: #f0f7ff; }
 /* propostas abertas do equipamento (planta) */
 .eq-abertas { font-size: 12px; white-space: nowrap; }
 .eq-abertas-lista { padding: 6px 10px 10px 46px; }
+
+/* proposta com várias plantas */
+.planta-outra { color: #1e4d8c; background: #eef4fd; margin-top: 3px; }
+.btn-outra-planta { display: inline-block; margin-top: 4px; font-size: .85em; }
+.outra-planta-busca { display: flex; gap: 8px; align-items: flex-start; margin-top: 4px; }
+.outra-planta-busca > :first-child { flex: 1; }
+.it-planta select { font-weight: 600; }
+.it-planta-unica { margin: -2px 0 -4px; }
+#f-cliente .planta-escolhida { display: block; border-radius: 10px; padding: 3px 4px 3px 10px; line-height: 1.45; margin-top: 4px; }
+#f-cliente .planta-escolhida .btn-link { float: right; }
+#f-cliente .btn-outra-planta { align-self: flex-start; text-align: left; font-size: 12.5px; padding: 2px 0; }

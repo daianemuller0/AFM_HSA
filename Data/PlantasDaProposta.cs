@@ -199,6 +199,15 @@ public static class PlantasDaProposta
     public static EquipamentoDaProposta? DoItem(CommercialOffer o, CommercialOfferItem item) =>
         item.EquipmentId.Length == 0 ? null : o.EquipamentosDaProposta.FirstOrDefault(e => e.Id == item.EquipmentId);
 
+    /// <summary>
+    /// A planta do item: a escolhida nele (proposta com várias plantas); senão a do
+    /// equipamento da proposta a que ele aponta; null = sem planta própria.
+    /// </summary>
+    public static PlantaDaProposta? PlantaDoItem(CommercialOffer o, CommercialOfferItem item) =>
+        (item.PlantaUnitId.Length > 0 ? o.Plantas.FirstOrDefault(p => p.UnitId == item.PlantaUnitId) : null)
+        ?? PlantaDe(o, DoItem(o, item))
+        ?? o.Plantas.FirstOrDefault(p => p.Cadastrada);   // sem planta própria: a principal
+
     public static PlantaDaProposta? PlantaDe(CommercialOffer o, EquipamentoDaProposta? eq) =>
         eq is null || eq.PlantaId.Length == 0 ? null : o.Plantas.FirstOrDefault(p => p.Id == eq.PlantaId);
 

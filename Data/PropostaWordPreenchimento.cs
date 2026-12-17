@@ -758,7 +758,7 @@ internal sealed class PreenchimentoDaProposta
         // a aplicação e o último fornecimento, quando há. As linhas nascem da
         // primeira linha de referência do modelo (marcador e recuo dela).
         var daProposta = PlantasDaProposta.DoItem(_o, item);
-        var planta = PlantasDaProposta.PlantaDe(_o, daProposta);
+        var planta = PlantasDaProposta.PlantaDoItem(_o, item);
         var cadastroId = daProposta is { Cadastrado: true } ? daProposta.EquipmentId : daProposta is null ? item.EquipmentId : "";
         var instalados = cadastroId.Length == 0 ? new List<InstalledBase>()
             : _d.BaseDaUnidade.Where(b => b.EquipmentId == cadastroId

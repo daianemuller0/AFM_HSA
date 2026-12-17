@@ -33,23 +33,65 @@ public partial class NovaOferta
 
     private string NomeDoClienteDa(ClientUnit u) => Intel.CompanyName(u.CompanyId);
 
-    /// <summary>A planta da base escolhida no campo do cliente: ela vira a planta da proposta (uma só).</summary>
+    /// <summary>
+    /// A planta da base escolhida no campo do cliente: vira a planta principal (a
+    /// primeira: capa, vendedor, contato). As outras plantas da proposta ficam.
+    /// </summary>
     private void EscolherPlanta(ClientUnit u)
     {
         _o.ClientName = NomeDoClienteDa(u);
-        if (_o.Plantas.Count == 1 && _o.Plantas[0].UnitId == u.Id) return;
-        _o.Plantas.Clear();
-        _o.Plantas.Add(PlantasDaProposta.DaBase(u));
+        if (_o.Plantas.Count > 0 && _o.Plantas[0].UnitId == u.Id) return;
+        var antiga = _o.Plantas.FirstOrDefault(p => p.Cadastrada)?.UnitId ?? "";
+        _o.Plantas.RemoveAll(p => p.UnitId == u.Id || !p.Cadastrada || p.UnitId == antiga);
+        _o.Plantas.Insert(0, PlantasDaProposta.DaBase(u));
+        // os itens que estavam na principal antiga (sem planta própria) seguem para a nova: o equipamento de lá não vale mais
+        foreach (var it in _items.Where(i => i.PlantaUnitId.Length == 0 && InstaladoDoItem(i) is { } ib && ib.ClientUnitId != u.Id))
+        { it.InstalledBaseId = ""; it.SerialNumber = ""; it.Tag = ""; it.Modelo = ""; }
         _contatosDaPlanta = null;
         PlantasMudaram();
     }
 
+    /// <summary>Tira a planta principal; a próxima (se houver) passa a ser a principal.</summary>
     private void TirarPlanta()
     {
-        _o.Plantas.Clear();
+        if (_o.Plantas.FirstOrDefault(p => p.Cadastrada) is { } principal) TirarOutraPlanta(principal.UnitId);
+        else _o.Plantas.Clear();
         _contatosDaPlanta = null;
         PlantasMudaram();
     }
+
+    // ---- proposta com equipamentos de várias plantas ----
+
+    private bool _adicionandoPlanta;
+    private string _buscaOutraPlanta = "";
+
+    private void AbrirOutraPlanta() { _adicionandoPlanta = true; _buscaOutraPlanta = ""; }
+
+    /// <summary>Uma planta a mais na proposta ("Itens de outras plantas"). Sem principal, ela vira a principal.</summary>
+    private void AdicionarOutraPlanta(ClientUnit u)
+    {
+        _adicionandoPlanta = false;
+        _buscaOutraPlanta = "";
+        if (_o.Plantas.Any(p => p.UnitId == u.Id)) return;
+        if (!_o.Plantas.Any(p => p.Cadastrada)) { EscolherPlanta(u); return; }
+        _o.Plantas.Add(PlantasDaProposta.DaBase(u));
+        PlantasMudaram();
+    }
+
+    /// <summary>Tira uma planta da proposta: os itens dela voltam para a principal, sem o equipamento de lá.</summary>
+    private void TirarOutraPlanta(string unitId)
+    {
+        _o.Plantas.RemoveAll(p => p.UnitId == unitId);
+        foreach (var it in _items.Append(_novoItem).Where(i => i.PlantaUnitId == unitId || (i.PlantaUnitId.Length == 0 && InstaladoDoItem(i)?.ClientUnitId == unitId)))
+        {
+            it.PlantaUnitId = "";
+            if (InstaladoDoItem(it) is not null) { it.InstalledBaseId = ""; it.SerialNumber = ""; it.Tag = ""; it.Modelo = ""; }
+        }
+        PlantasMudaram();
+    }
+
+    /// <summary>Quantos itens estão na planta (para o rótulo da planta na etapa 2).</summary>
+    private int ItensDaPlanta(string unitId) => _items.Count(i => i != _itemDemais && PlantaDoItemId(i) == unitId);
 
     private (string Planta, List<ContatoDaPlanta> Lista)? _contatosDaPlanta;
 
@@ -87,11 +129,10 @@ public partial class NovaOferta
     {
         try
         {
-            if (_unitId.Length > 0)
-            {
-                ContatosRepo.GravarDaProposta(_unitId, _o.Id, _o.OfferCode, _o.AttentionTo, _o.ContatoEmail, _o.ContatoTelefone, _o.Project, _usuario);
-                _contatosDaPlanta = null;
-            }
+            // o contato da proposta fica em todas as plantas dela
+            foreach (var planta in _o.Plantas.Where(p => p.Cadastrada).Select(p => p.UnitId).Distinct())
+                ContatosRepo.GravarDaProposta(planta, _o.Id, _o.OfferCode, _o.AttentionTo, _o.ContatoEmail, _o.ContatoTelefone, _o.Project, _usuario);
+            _contatosDaPlanta = null;
             var paraLiquido = ParaLiquido(PricingAtual(Custos));
             var contato = string.Join(" · ", new[] { _o.AttentionTo, _o.ContatoEmail, _o.ContatoTelefone }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()));
             var data = _o.OfferDate.Length > 0 ? _o.OfferDate : DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);

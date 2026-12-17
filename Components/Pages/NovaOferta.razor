@@ -722,6 +722,24 @@
             {
                 <small class="planta-escolhida">📍 Planta: <strong>@pe.NomeUnidade</strong> · @pe.Cidade/@pe.Estado@(pe.AccountId.Length > 0 ? $" · {pe.AccountId}" : "")
                     <button class="btn-link" title="Tirar a planta (o nome do cliente fica)" @onclick="TirarPlanta">✕</button></small>
+                var outras = PlantasDaPropostaNaBase().Skip(1).ToList();
+                foreach (var op in outras)
+                {
+                    <small class="planta-escolhida planta-outra">➕ Itens de: <strong>@op.NomeUnidade</strong> · @op.Cidade/@op.Estado@(op.AccountId.Length > 0 ? $" · {op.AccountId}" : "") · @ItensDaPlanta(op.Id) item(ns)
+                        <button class="btn-link" title="Tirar esta planta (os itens dela voltam para a principal)" @onclick="() => TirarOutraPlanta(op.Id)">✕</button></small>
+                }
+                if (_adicionandoPlanta)
+                {
+                    <div class="outra-planta-busca">
+                        <BuscaDePlanta Plantas="_units" NomeDoCliente="NomeDoClienteDa" Texto="@_buscaOutraPlanta" Placeholder="outra planta: digite o cliente ou a planta"
+                                       TextoMudou="t => _buscaOutraPlanta = t" Escolheu="AdicionarOutraPlanta" />
+                        <button class="btn-link" @onclick="() => _adicionandoPlanta = false">cancelar</button>
+                    </div>
+                }
+                else
+                {
+                    <button class="btn-link btn-outra-planta" title="A proposta tem equipamentos de mais de uma planta: inclua as outras aqui e escolha a planta em cada item" @onclick="AbrirOutraPlanta">+ Itens de outras plantas</button>
+                }
             }
             else if (!string.IsNullOrWhiteSpace(_o.ClientName))
             {
@@ -3036,23 +3054,50 @@ else
                     <input class="cell" placeholder="descrição da peça" value="@it.Description"
                            @onchange="e => it.Description = e.Value?.ToString()?.Trim() ?? string.Empty" />
                 </label>
+                @{ var plantasDoItem = PlantasDaPropostaNaBase(); var plantaDoItem = PlantaDoItemId(it); var equipsDoItem = EquipsDaPlanta(it); }
+                @if (plantasDoItem.Count > 0 && (plantasDoItem.Count > 1 || _adicionandoPlanta || _novaPlantaDoItem == it))
+                {
+                    <label class="it-largo it-planta">Planta do item
+                        <select class="cell" value="@plantaDoItem" @onchange="e => MudarPlantaDoItem(it, e)">
+                            @foreach (var pl in plantasDoItem)
+                            {
+                                <option value="@pl.Id">@pl.NomeUnidade · @pl.Cidade/@pl.Estado@(pl.Id == _unitId ? " (principal)" : "")</option>
+                            }
+                            <option value="__nova__">+ outra planta…</option>
+                        </select>
+                    </label>
+                }
+                else if (plantasDoItem.Count == 1)
+                {
+                    <div class="it-largo it-planta-unica"><small class="it-nota">📍 @plantasDoItem[0].NomeUnidade ·
+                        <button class="btn-link" title="O item é de outra planta do cliente (a proposta passa a ter várias plantas)" @onclick="() => { _novaPlantaDoItem = it; _buscaNovaPlanta = string.Empty; }" @onclick:preventDefault="true">item de outra planta?</button></small></div>
+                }
+                @if (_novaPlantaDoItem == it)
+                {
+                    <div class="it-largo outra-planta-busca">
+                        <BuscaDePlanta Plantas="_units" NomeDoCliente="NomeDoClienteDa" Texto="@_buscaNovaPlanta" Placeholder="a planta deste item: digite o cliente ou a planta"
+                                       TextoMudou="t => _buscaNovaPlanta = t" Escolheu="PlantaNovaParaOItem" />
+                        <button class="btn-link" @onclick="() => _novaPlantaDoItem = null">cancelar</button>
+                    </div>
+                }
                 <label class="it-largo">Equipamento (modelo do compressor)
-                    <input class="cell" list="dl-equipamentos" placeholder="@(_unitId.Length > 0 ? "escolha um equipamento da planta ou digite o modelo" : "escolha ou digite o modelo")" value="@CampoEquipamentoDoItem(it)"
+                    <input class="cell" list="@($"dl-eq-{chave}")" placeholder="@(plantaDoItem.Length > 0 ? "escolha um equipamento da planta ou digite o modelo" : "escolha ou digite o modelo")" value="@CampoEquipamentoDoItem(it)"
                            @onchange="e => MudarEquipamentoDoItem(it, e, novo)" />
+                    <datalist id="@($"dl-eq-{chave}")">@foreach (var (v, rot) in OpcoesDoItem(it)) { <option value="@v">@rot</option> }</datalist>
                     @if (InstaladoDoItem(it) is not null)
                     {
                         <small class="it-nota it-ligado">✓ equipamento da planta: ao salvar, a proposta aparece em "Propostas abertas" na ficha dele</small>
                     }
-                    else if (_unitId.Length > 0)
+                    else if (plantaDoItem.Length > 0)
                     {
-                        <small class="it-nota">@(EquipsDaPlanta().Count > 0 ? $"{EquipsDaPlanta().Count} equipamento(s) cadastrado(s) nesta planta" : "nenhum equipamento cadastrado nesta planta")
+                        <small class="it-nota">@(equipsDoItem.Count > 0 ? $"{equipsDoItem.Count} equipamento(s) cadastrado(s) nesta planta" : "nenhum equipamento cadastrado nesta planta")
                             · <button class="btn-link" @onclick="() => AbrirNovoEquipamento(it)" @onclick:preventDefault="true">+ cadastrar novo na planta</button></small>
                     }
                 </label>
                 @if (_novoEqDoItem == it)
                 {
                     <div class="it-largo novo-eq-item">
-                        <strong>Novo equipamento em @(_units.FirstOrDefault(u => u.Id == _unitId)?.NomeUnidade ?? "—")</strong>
+                        <strong>Novo equipamento em @(PlantaDoItemNaBase(it)?.NomeUnidade ?? "—")</strong>
                         <div class="novo-eq-campos">
                             <label>Modelo *<input class="cell" list="dl-equipamentos" @bind="_neModelo" /></label>
                             <label>Tipo<input class="cell" placeholder="ex.: Compressor" @bind="_neTipo" /></label>

@@ -315,6 +315,8 @@ public class CommercialOfferItem
     /// ao salvar, a proposta aparece em "Propostas abertas" na ficha dele. Vazio = não ligado.
     /// </summary>
     public string InstalledBaseId { get; set; } = "";
+    /// <summary>A planta da base (ClientUnit.Id) do item, numa proposta com várias plantas; vazio = a principal.</summary>
+    public string PlantaUnitId { get; set; } = "";
     public string PartNumber { get; set; } = "";
     public bool Nacionalizado { get; set; }
     /// <summary>Custo de referência (Valor BR da lista de Nacionalização); null = não disponível.</summary>

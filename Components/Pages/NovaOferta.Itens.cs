@@ -402,6 +402,7 @@ public partial class NovaOferta
         // o próximo item costuma ser do mesmo equipamento: ele fica escolhido
         _novoItem = NovoItemVazio();
         _novoItem.EquipmentId = item.EquipmentId;
+        _novoItem.PlantaUnitId = item.PlantaUnitId;   // e da mesma planta
         _novoItem.Ncm = item.Ncm;
         _novoItem.PrazoEntregaDias = item.PrazoEntregaDias;
         _msg = $"Item \"{item.Description}\" incluído.";
@@ -448,7 +449,7 @@ public partial class NovaOferta
             }
             var origem = DeFora ? "preço de fora" : it.Importado ? "importação" : it.CustoManual is > 0 ? "digitado" : RefDoItem(it).Nacionalizado ? "nacionalização" : "proposta";
             // a referência guarda o custo e o TA na moeda em que foram feitos (EUR, USD, R$...), com a moeda junto
-            var planta = PlantasDaProposta.PlantaDe(_o, PlantasDaProposta.DoItem(_o, it));
+            var planta = PlantasDaProposta.PlantaDoItem(_o, it);
             var unit = Math.Round(it.UnitPrice * paraLiquido, 2);
             var nova = new ReferenciaDeCusto
             {

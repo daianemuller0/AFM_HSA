@@ -127,6 +127,9 @@ public partial class NovaOferta : IDisposable
                 $"Validade sem tradução {para} (sai como digitada)", 2, "f-validade");
         }
         Avisa(!_o.Plantas.Any(p => p.Cadastrada), "Cliente sem planta da base (escolha a planta na lista do Nome do cliente para gravar o contato e ligar os equipamentos)", 2, "f-cliente");
+        // várias plantas: o preço sai com um ICMS só (o do Estado da proposta)
+        var ufsDasPlantas = PlantasDaPropostaNaBase().Select(u => u.Estado.Trim().ToUpperInvariant()).Where(e => e.Length > 0).Distinct().ToList();
+        Avisa(ufsDasPlantas.Count > 1, $"Plantas em estados diferentes ({string.Join(", ", ufsDasPlantas)}): o preço sai com o ICMS de um estado só ({(_o.Estado.Length > 0 ? _o.Estado : "o Estado da proposta")}); confira ou separe em propostas por estado", 2, "f-cliente");
 
         // 3 — itens
         Falta(_items.Count == 0, "Nenhum item na proposta", 3, "f-itens");
