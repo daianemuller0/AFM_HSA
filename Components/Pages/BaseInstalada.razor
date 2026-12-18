@@ -13,7 +13,7 @@
 
 <div class="toolbar">
     <input class="cell" style="max-width:360px" placeholder="Buscar cliente, site, cidade, modelo, série, ID…"
-           @bind="_busca" @bind:event="oninput" />
+           value="@_busca" @oninput="e => { _busca = e.Value?.ToString() ?? string.Empty; _filtradas = null; _limite = PorPagina; }" />
     <div style="flex:1"></div>
     @if (_all.Count > 0 && !_confirmarLimpar)
     {
@@ -51,7 +51,7 @@
         </tr>
     </thead>
     <tbody>
-        @foreach (var b in Filtradas)
+        @foreach (var b in Filtradas.Take(_limite))
         {
             <tr>
                 <td class="nowrap">
@@ -98,10 +98,21 @@
     </tbody>
 </table>
 </div>
+@if (Filtradas.Count > _limite)
+{
+    <div class="mostrar-mais">
+        Mostrando @_limite de @Filtradas.Count — use a busca para achar o que procura, ou
+        <button class="btn-link" @onclick="() => _limite += PorPagina">mostrar mais @PorPagina</button>
+    </div>
+}
 
 @code {
     private List<InstalledBase> _all = new();
     private string _busca = "";
+    // a tela mostra um pedaço por vez: com dezenas de milhares de linhas, desenhar todas trava o programa
+    private const int PorPagina = 200;
+    private int _limite = PorPagina;
+    private List<InstalledBase>? _filtradas;
     private string? _confirmarId;
     private bool _confirmarLimpar;
     private string? _msg;
@@ -128,7 +139,7 @@
     {
         Base.Delete(b.Id);
         _confirmarId = null;
-        _all = Base.All();
+        _all = Base.All(); _filtradas = null;
         var nome = string.IsNullOrWhiteSpace(b.PlantName) ? b.ModelFamily : b.PlantName;
         _msg = $"Referência excluída{(string.IsNullOrWhiteSpace(nome) ? "" : $" — {nome}")}.";
     }
@@ -139,16 +150,18 @@
         Base.ClearAll();
         _confirmarLimpar = false;
         _confirmarId = null;
-        _all = Base.All();
+        _all = Base.All(); _filtradas = null;
         _msg = $"Base instalada limpa — {n} registro(s) removido(s).";
     }
 
     private static string Dash(string s) => string.IsNullOrWhiteSpace(s) ? "—" : s;
     private static string Ou(string a, string b) => string.IsNullOrWhiteSpace(a) ? b : a;
 
-    private List<InstalledBase> Filtradas
+    /// <summary>A lista filtrada e ordenada: calculada uma vez (e de novo quando a busca ou a base muda).</summary>
+    private List<InstalledBase> Filtradas => _filtradas ??= Filtrar();
+
+    private List<InstalledBase> Filtrar()
     {
-        get
         {
             IEnumerable<InstalledBase> q = _all;
             if (!string.IsNullOrWhiteSpace(_busca))

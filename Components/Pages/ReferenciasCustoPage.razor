@@ -51,7 +51,7 @@
                 <button class="chip @(_filtro == cod ? "active" : "")" @onclick="() => _filtro = cod">@nome</button>
             }
         </span>
-        @{ _lista = Filtradas.ToList(); }
+        @{ _lista = ListaAtual(); }
         <span class="nota">@_lista.Count de @_todas.Count referência(s)</span>
         <button class="btn-ghost" @onclick="BaixarModelo">⬇ Modelo da planilha</button>
         <button class="btn-ghost" @onclick="Exportar">⬇ Exportar a lista</button>
@@ -290,7 +290,7 @@
 <datalist id="dl-status-ref"><option value="Em elaboração" /><option value="Enviada" /><option value="Em negociação" /><option value="Vendida" /><option value="Perdida" /><option value="Cancelada" /></datalist>
 @if (_lista.Count > _limite)
 {
-    <button class="btn-ghost" style="margin-top:10px" @onclick="() => _limite += 500">Mostrar mais (@(_lista.Count - _limite) restantes)</button>
+    <button class="btn-ghost" style="margin-top:10px" @onclick="() => _limite += 200">Mostrar mais (@(_lista.Count - _limite) restantes)</button>
 }
 
 @code {
@@ -298,7 +298,7 @@
     private string _busca = "";
     private string _ordem = "Data";
     private bool _crescente;
-    private int _limite = 500;
+    private int _limite = 200;
     private bool _arrastando;
     private string? _msg;
     private bool _msgOk;
@@ -374,7 +374,7 @@
     {
         if (_ventiladores == ventiladores) return;
         _ventiladores = ventiladores;
-        _filtro = ""; _msg = null; _avisos = new(); _excluindo = false; _restaurando = false; _invertendo = false; _limite = 500;
+        _filtro = ""; _msg = null; _avisos = new(); _excluindo = false; _restaurando = false; _invertendo = false; _limite = 200;
         _todas = Refs.Todas();
         if (_adm) _backups = Refs.Backups();
         Nav.NavigateTo(ventiladores ? "/referencias-custo?base=ventiladores" : "/referencias-custo", replace: true);
@@ -434,12 +434,38 @@
     /// <summary>A lista filtrada e ordenada, calculada uma vez por desenho da tela.</summary>
     private List<ReferenciaDeCusto> _lista = new();
 
+    // A lista filtrada só é refeita quando a busca, o filtro, a ordem ou a base mudam:
+    // com muitas referências, refazer a cada clique deixava a tela lenta.
+    private (object? Todas, string Busca, string Filtro, string Ordem, bool Crescente) _chaveDaLista;
+    private object? _todasDosTextos;
+    private string[] _textosDeBusca = Array.Empty<string>();
+
+    private List<ReferenciaDeCusto> ListaAtual()
+    {
+        var chave = ((object?)_todas, _busca, _filtro, _ordem, _crescente);
+        if (!Equals(chave, _chaveDaLista)) { _lista = Filtradas.ToList(); _chaveDaLista = chave; }
+        return _lista;
+    }
+
+    /// <summary>O texto de busca de cada referência (sem acento), feito uma vez por leitura da base.</summary>
+    private string[] TextosDeBusca()
+    {
+        if (!ReferenceEquals(_todasDosTextos, _todas))
+        {
+            _textosDeBusca = _todas.Select(r => Textos.Simples(
+                $"{r.NumeroAf} {r.Proposta} {r.Revisao} {r.Cliente} {r.Plantas} {r.Estado} {r.Intercompany} {r.PartNumber} {r.Descricao} {r.Modelo} {r.SerialNumber} {r.Usuario} {r.Escopo} {r.Aplicador} {r.MarketSegments} {r.Obs} {r.UltimoFornecimento} {r.Crm} {r.Status} {r.Localizacao}")).ToArray();
+            _todasDosTextos = _todas;
+        }
+        return _textosDeBusca;
+    }
+
     private IEnumerable<ReferenciaDeCusto> Filtradas
     {
         get
         {
             var termos = Textos.Simples(_busca).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            var lista = _todas.Where(r => _filtro switch
+            var textos = termos.Length > 0 ? TextosDeBusca() : Array.Empty<string>();
+            var lista = _todas.Where((r, i) => termos.Length == 0 || termos.All(t => textos[i].Contains(t))).Where(r => _filtro switch
             {
                 "vendidas" => r.Vendido,
                 "nao" => !r.Vendido,
@@ -447,8 +473,7 @@
                 "estimado" => r.BaseDoCusto == ReferenciaDeCustoRepository.Estimado,
                 var f when f.StartsWith("st:") => string.Equals(r.Status.Trim(), f[3..], StringComparison.OrdinalIgnoreCase),
                 _ => true,
-            }).Where(r => termos.All(t => Textos.Simples(
-                $"{r.NumeroAf} {r.Proposta} {r.Revisao} {r.Cliente} {r.Plantas} {r.Estado} {r.Intercompany} {r.PartNumber} {r.Descricao} {r.Modelo} {r.SerialNumber} {r.Usuario} {r.Escopo} {r.Aplicador} {r.MarketSegments} {r.Obs} {r.UltimoFornecimento} {r.Crm} {r.Status} {r.Localizacao}").Contains(t)));
+            });
             var col = ColunasDaTela.FirstOrDefault(c => c.Nome == _ordem) ?? ColunasDaTela.First(c => c.Nome == "Data");
             // vazio (sem valor, sem texto) fica sempre no fim, nos dois sentidos
             var comVazio = lista.OrderBy(r => Vazio(col.Chave(r)));

@@ -212,7 +212,8 @@ else
         </tr>
     </thead>
     <tbody>
-        @foreach (var u in Filtradas)
+        @{ var plantasDaTela = Filtradas; }
+        @foreach (var u in plantasDaTela.Take(_limitePlantas))
         {
             <tr>
                 <td>@NomeCliente(u.CompanyId)</td>
@@ -253,6 +254,13 @@ else
     </tbody>
 </table>
 </div>
+@if (plantasDaTela.Count > _limitePlantas)
+{
+    <div class="mostrar-mais">
+        Mostrando @_limitePlantas de @plantasDaTela.Count plantas — use a busca, ou
+        <button class="btn-link" @onclick="() => _limitePlantas += 300">mostrar mais 300</button>
+    </div>
+}
 
 @if (_confirmarId is not null)
 {
@@ -587,6 +595,8 @@ else
             ? $"Planta \"{u.NomeUnidade}\" excluída, junto com {n} equipamento(s) instalado(s)."
             : $"Planta \"{u.NomeUnidade}\" excluída.";
     }
+
+    private int _limitePlantas = 300;
 
     private List<ClientUnit> Filtradas
     {

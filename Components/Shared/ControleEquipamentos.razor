@@ -67,7 +67,7 @@
     @if (TemFiltro) { <span class="resumo-tag">filtro ativo</span> }
 </div>
 
-@foreach (var grupo in Agrupados)
+@foreach (var grupo in Agrupados.Take(_gruposVisiveis))
 {
     var eq = CatalogoDe(grupo.Key);
     var total = grupo.Sum(b => Math.Max(1, b.Quantidade));
@@ -105,7 +105,8 @@
             </div>
         </div>
 
-        @foreach (var b in grupo)
+        @{ var todosDoGrupo = _abertosTodos.Contains(grupo.Key); var qtdNoGrupo = grupo.Count(); }
+        @foreach (var b in todosDoGrupo ? grupo : grupo.Take(UnidadesPorModelo))
         {
             var ligado = EmOperacao(b);
             <div class="eq-unit @(ligado ? "" : "parado")">
@@ -183,6 +184,22 @@
                 </div>
             </div>
         }
+        @if (!todosDoGrupo && qtdNoGrupo > UnidadesPorModelo)
+        {
+            var chaveDoGrupo = grupo.Key;
+            <div class="mostrar-mais">
+                Mostrando @UnidadesPorModelo de @qtdNoGrupo deste modelo ·
+                <button class="btn-link" @onclick="() => _abertosTodos.Add(chaveDoGrupo)">ver todos</button>
+                <span class="nota">(ou filtre por planta, UF ou busca)</span>
+            </div>
+        }
+    </div>
+}
+@if (Agrupados.Count > _gruposVisiveis)
+{
+    <div class="mostrar-mais">
+        Mostrando @_gruposVisiveis de @Agrupados.Count modelos ·
+        <button class="btn-link" @onclick="() => _gruposVisiveis += GruposPorPagina">mostrar mais @GruposPorPagina</button>
     </div>
 }
 
@@ -209,6 +226,16 @@
     private Dictionary<string, string> _empresas = new();
 
     private string _busca = "", _tipo = "", _modelo = "", _fabricante = "", _uf = "", _situacao = "";
+
+    // Com uma base grande, desenhar todos os equipamentos travava a tela (mais de
+    // um milhão de elementos): mostra os primeiros de cada modelo e alguns modelos por vez.
+    private const int UnidadesPorModelo = 25, GruposPorPagina = 30;
+    private int _gruposVisiveis = GruposPorPagina;
+    private readonly HashSet<string> _abertosTodos = new();
+    // o filtro e o agrupamento só são refeitos quando um filtro ou a base mudam
+    private (object? Base, string Busca, string Tipo, string Modelo, string Fabricante, string Uf, string Situacao) _chaveDoFiltro;
+    private List<InstalledBase>? _filtrados;
+    private List<IGrouping<string, InstalledBase>>? _agrupados;
 
     protected override void OnInitialized() => Carregar();
 
@@ -299,9 +326,21 @@
 
     // ---- lista ----------------------------------------------------------
 
-    private List<InstalledBase> Filtrados
+    private void ConferirFiltro()
     {
-        get
+        var chave = ((object?)_base, _busca, _tipo, _modelo, _fabricante, _uf, _situacao);
+        if (_filtrados is not null && Equals(chave, _chaveDoFiltro)) return;
+        _chaveDoFiltro = chave;
+        _filtrados = Filtrar();
+        _agrupados = Agrupar(_filtrados);
+        _gruposVisiveis = GruposPorPagina;
+        _abertosTodos.Clear();
+    }
+
+    private List<InstalledBase> Filtrados { get { ConferirFiltro(); return _filtrados!; } }
+
+    private List<InstalledBase> Filtrar()
+    {
         {
             IEnumerable<InstalledBase> q = _base;
 
@@ -330,14 +369,16 @@
     }
 
     /// <summary>Equipamentos iguais ficam no mesmo cartão, em ordem de tipo e modelo.</summary>
-    private IEnumerable<IGrouping<string, InstalledBase>> Agrupados =>
-        Filtrados
+    private List<IGrouping<string, InstalledBase>> Agrupados { get { ConferirFiltro(); return _agrupados!; } }
+
+    private List<IGrouping<string, InstalledBase>> Agrupar(List<InstalledBase> filtrados) =>
+        filtrados
             .OrderBy(b => CatalogoDe(b.EquipmentId).Tipo, StringComparer.OrdinalIgnoreCase)
             .ThenBy(b => CatalogoDe(b.EquipmentId).Modelo, StringComparer.OrdinalIgnoreCase)
             .ThenBy(b => ClienteDe(b.ClientUnitId), StringComparer.OrdinalIgnoreCase)
             .ThenBy(b => PlantaDe(b.ClientUnitId), StringComparer.OrdinalIgnoreCase)
             .ThenBy(b => b.Tag, StringComparer.OrdinalIgnoreCase)
-            .GroupBy(b => b.EquipmentId);
+            .GroupBy(b => b.EquipmentId).ToList();
 
     private void AlternarOperacao(InstalledBase b)
     {

@@ -292,8 +292,8 @@ else
                 </div>
             </div>
 
-            @{ var n = 0; }
-            @foreach (var b in grupo)
+            @{ var n = 0; var todosDoGrupo = _gruposAbertos.Contains(grupo.Key) || _buscaEq.Trim().Length > 0; var qtdNoGrupo = grupo.Count(); }
+            @foreach (var b in todosDoGrupo ? grupo : grupo.Take(UnidadesPorModelo))
             {
                 n++;
                 var ligado = EmOperacao(b);
@@ -435,6 +435,15 @@ else
                         <div class="eq-abertas-lista">@TabelaDeAbertas(_abertas.Where(a => a.EquipamentoId == b.Id).ToList(), false)</div>
                     }
                 }
+            }
+            @if (!todosDoGrupo && qtdNoGrupo > UnidadesPorModelo)
+            {
+                var chaveDoGrupo = grupo.Key;
+                <div class="mostrar-mais">
+                    Mostrando @UnidadesPorModelo de @qtdNoGrupo deste modelo ·
+                    <button class="btn-link" @onclick="() => _gruposAbertos.Add(chaveDoGrupo)">ver todos</button>
+                    <span class="nota">(ou use a busca)</span>
+                </div>
             }
         </div>
     }
@@ -698,6 +707,10 @@ else
     }
 
     /// <summary>Agrupa pelo equipamento do catálogo — unidades iguais ficam no mesmo cartão.</summary>
+    // muitos equipamentos do mesmo modelo: mostra os primeiros (desenhar milhares travava a tela)
+    private const int UnidadesPorModelo = 25;
+    private readonly HashSet<string> _gruposAbertos = new();
+
     private IEnumerable<IGrouping<string, InstalledBase>> Agrupados =>
         Filtrados
             .OrderBy(b => TipoDe(b.EquipmentId))

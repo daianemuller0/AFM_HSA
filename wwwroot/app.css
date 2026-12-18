@@ -2176,3 +2176,5 @@ tr.td-editando td { background: #f0f7ff; }
 .fl-item .fl-rot { flex: 1; }
 .fl-item small { color: var(--muted); }
 .fl-vazio { font-size: 12px; color: var(--muted); padding: 6px; }
+.mostrar-mais { font-size: 12.5px; color: var(--muted); padding: 8px 12px; text-align: center; }
+.mostrar-mais .btn-link { font-weight: 600; }
