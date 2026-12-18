@@ -69,6 +69,9 @@ public static class MapaDasPlantas
     public static bool EhBrasil(string? pais) =>
         string.IsNullOrWhiteSpace(pais) || (_paises.Value.TryGetValue(Textos.Simples(pais), out var p) && p.Nome == "Brasil");
 
+    /// <summary>O nome do país para mostrar e filtrar ("BR" → "Brasil"; vazio = Brasil).</summary>
+    public static string RotuloDoPais(string? pais) => NomeDoPais(pais);
+
     /// <summary>O nome do país para procurar no mapa ("BR" → "Brasil").</summary>
     private static string NomeDoPais(string? pais) =>
         string.IsNullOrWhiteSpace(pais) ? "Brasil" : _paises.Value.TryGetValue(Textos.Simples(pais), out var p) ? p.Nome : pais.Trim();

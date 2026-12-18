@@ -74,6 +74,24 @@ window.appMapa = (() => {
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && m.marcando) { m.marcando = null; el.classList.remove('marcando'); dotnet.invokeMethodAsync('Cancelado'); }
         });
+        // saiu da tela cheia pelo Esc do navegador: o C# tira o modo e o mapa recalcula o tamanho
+        document.addEventListener('fullscreenchange', () => {
+            if (!document.fullscreenElement && m.cheia) {
+                m.cheia = false;
+                document.getElementById(m.wrapId)?.classList.remove('cheia');
+                setTimeout(() => mapa.invalidateSize(), 150);
+                dotnet.invokeMethodAsync('SaiuDaTelaCheia');
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            // sem a tela cheia do navegador (bloqueada), o Esc também sai do modo
+            if (e.key === 'Escape' && m.cheia && !document.fullscreenElement && !m.marcando) {
+                m.cheia = false;
+                document.getElementById(m.wrapId)?.classList.remove('cheia');
+                setTimeout(() => mapa.invalidateSize(), 150);
+                dotnet.invokeMethodAsync('SaiuDaTelaCheia');
+            }
+        });
         // o mapa nasce numa aba: quando ela aparece, recalcula o tamanho
         setTimeout(() => mapa.invalidateSize(), 50);
         return true;
@@ -180,10 +198,23 @@ window.appMapa = (() => {
         } finally { rodando = false; }
     }
 
+    // tela cheia: o mapa e o painel ao lado ocupam a tela (a do navegador, quando ele deixa)
+    function telaCheia(elId, wrapId, ligar) {
+        const m = mapas[elId];
+        if (!m) return;
+        m.wrapId = wrapId;
+        m.cheia = ligar;
+        const w = document.getElementById(wrapId);
+        if (ligar) { if (w && w.requestFullscreen && !document.fullscreenElement) w.requestFullscreen().catch(() => { }); }
+        else if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
+        setTimeout(() => m.mapa.invalidateSize(), 200);
+        setTimeout(() => m.mapa.invalidateSize(), 600);
+    }
+
     function destruir(elId) {
         const m = mapas[elId];
         if (m) { m.mapa.remove(); delete mapas[elId]; }
     }
 
-    return { criar, pontos, ajustar, focar, marcar, arrastar, destruir, procurar };
+    return { criar, pontos, ajustar, focar, marcar, arrastar, destruir, procurar, telaCheia };
 })();

@@ -7,7 +7,7 @@
 @inject InstalledBaseRepository BaseInstalada
 @inject GeocodigoRepository Geocodigos
 
-<div class="mapa-wrap">
+<div id="@($"{_elId}-wrap")" class="mapa-wrap @(_telaCheia ? "cheia" : "")">
     <div class="mapa-area">
         <div id="@_elId" class="mapa @(_marcando is not null ? "marcando" : "")"></div>
         @if (_marcando is not null)
@@ -19,6 +19,7 @@
             <div class="mapa-aviso erro">Não foi possível carregar o mapa neste navegador.</div>
         }
         <div class="mapa-ferramentas">
+            <button class="btn-ghost" @onclick="AlternarTelaCheia" title="@(_telaCheia ? "Sair da tela cheia (Esc)" : "Mapa em tela cheia")">@(_telaCheia ? "✕ Sair da tela cheia" : "⛶ Tela cheia")</button>
             <button class="btn-ghost" @onclick="Ajustar" title="Enquadrar todas as plantas">⤢ Ver todas</button>
             <label class="chk-inline"><input type="checkbox" checked="@_arrastar" @onchange="TrocarArrastar" /> ajustar posições (arrastar)</label>
         </div>
@@ -26,6 +27,23 @@
 
     <aside class="mapa-lado">
         <input class="cell" placeholder="Buscar planta, cliente, cidade…" value="@_busca" @oninput="e => { _busca = e.Value?.ToString() ?? string.Empty; _sujo = true; }" />
+        <div class="mapa-filtros">
+            <div class="mapa-filtros-cab">
+                <strong>Filtros</strong>
+                @if (FiltrosAtivos > 0)
+                {
+                    <button class="btn-link" @onclick="LimparFiltros">limpar (@FiltrosAtivos)</button>
+                }
+            </div>
+            @Filtro("Segmento", "seg", _fSeg, OpcoesDe(p => p.Segmento), "planta(s)")
+            @Filtro("País", "pais", _fPais, OpcoesDe(p => p.PaisRotulo), "planta(s)")
+            @Filtro("Status (fonte)", "status", _fStatus, OpcoesDeEquip(e => e.Status), "equipamento(s)")
+            @Filtro("Situação em campo", "sit", _fSit, OpcoesDeEquip(e => e.Situacao), "equipamento(s)")
+            @if (_fStatus.Count + _fSit.Count > 0)
+            {
+                <div class="nota">Com filtro de status ou situação, aparecem só as plantas com algum equipamento assim, e o número é o desses equipamentos.</div>
+            }
+        </div>
         <div class="mapa-cor-por">
             Cor por
             @foreach (var (cod, nome) in new[] { ("segmento", "Segmento"), ("vendedor", "Vendedor"), ("oportunidade", "Oportunidades") })
@@ -101,13 +119,92 @@
     private sealed class NoMapa
     {
         public string Id = "", Nome = "", Empresa = "", Cidade = "", Uf = "", Segmento = "", Vendedor = "", Cor = "#64748b", Grupo = "", Origem = "",
-            Endereco = "", Pais = "";
+            Endereco = "", Pais = "", PaisRotulo = "";
+        public int EquipTotal;
+        /// <summary>Os equipamentos da planta (status da fonte e situação em campo já como rótulo).</summary>
+        public List<EquipNoMapa> Equips = new();
+        /// <summary>Passa nos filtros de status e situação (ou não há filtro deles).</summary>
+        public bool PassaEquip = true;
         public int Equipamentos, Oportunidades;
         public decimal Valor;
         public double? Lat, Lon;
     }
 
+    private sealed record EquipNoMapa(string Status, string Situacao, int Unidades);
+
     private readonly string _elId = "mapa-" + Guid.NewGuid().ToString("N")[..8];
+    private bool _telaCheia;
+    private Dictionary<string, List<InstalledBase>> _basePorPlanta = new();
+    private readonly HashSet<string> _fSeg = new(), _fPais = new(), _fStatus = new(), _fSit = new();
+
+    private static string Rotulo(string? s) => string.IsNullOrWhiteSpace(s) ? "Sem informação" : s.Trim();
+    private static string Chave(string rotulo) => Textos.Simples(rotulo);
+
+    private int FiltrosAtivos => _fSeg.Count + _fPais.Count + _fStatus.Count + _fSit.Count;
+
+    /// <summary>As opções de um filtro da planta, com quantas plantas (as mais comuns primeiro).</summary>
+    private List<(string Chave, string Rotulo, int Qtd)> OpcoesDe(Func<NoMapa, string> campo) =>
+        _todos.GroupBy(p => Chave(Rotulo(campo(p)))).Select(g => (g.Key, Rotulo(campo(g.First())), g.Count()))
+            .OrderBy(x => x.Item2 == "Sem informação").ThenByDescending(x => x.Item3).ThenBy(x => x.Item2).ToList();
+
+    /// <summary>As opções de um filtro do equipamento, com quantos equipamentos.</summary>
+    private List<(string Chave, string Rotulo, int Qtd)> OpcoesDeEquip(Func<EquipNoMapa, string> campo) =>
+        _todos.SelectMany(p => p.Equips).GroupBy(e => Chave(campo(e))).Select(g => (g.Key, campo(g.First()), g.Sum(e => e.Unidades)))
+            .OrderBy(x => x.Item2 == "Sem informação").ThenByDescending(x => x.Item3).ThenBy(x => x.Item2).ToList();
+
+    private RenderFragment Filtro(string titulo, string cod, HashSet<string> marcados, List<(string Chave, string Rotulo, int Qtd)> opcoes, string unidade) => __builder =>
+    {
+        if (opcoes.Count == 0) return;
+        <div class="mapa-filtro">
+            <span class="mapa-filtro-tit">@titulo</span>
+            <div class="mapa-filtro-ops">
+                @foreach (var o in opcoes)
+                {
+                    var k = o.Chave;
+                    <button class="chip @(marcados.Contains(k) ? "active" : "")" title="@o.Qtd @unidade" @onclick="() => AlternarFiltro(marcados, k)">@o.Rotulo <small>@o.Qtd</small></button>
+                }
+            </div>
+        </div>
+    };
+
+    private void AlternarFiltro(HashSet<string> marcados, string chave)
+    {
+        if (!marcados.Add(chave)) marcados.Remove(chave);
+        AplicarFiltrosDeEquip();
+        _sujo = true;
+    }
+
+    private void LimparFiltros()
+    {
+        _fSeg.Clear(); _fPais.Clear(); _fStatus.Clear(); _fSit.Clear();
+        AplicarFiltrosDeEquip();
+        _sujo = true;
+    }
+
+    /// <summary>O número de equipamentos de cada planta pelos filtros de status e situação.</summary>
+    private void AplicarFiltrosDeEquip()
+    {
+        var comFiltro = _fStatus.Count + _fSit.Count > 0;
+        foreach (var p in _todos)
+        {
+            var passam = p.Equips.Where(e => (_fStatus.Count == 0 || _fStatus.Contains(Chave(e.Status))) && (_fSit.Count == 0 || _fSit.Contains(Chave(e.Situacao)))).ToList();
+            p.Equipamentos = comFiltro ? passam.Sum(e => e.Unidades) : p.EquipTotal;
+            p.PassaEquip = !comFiltro || passam.Count > 0;
+        }
+    }
+
+    private async Task AlternarTelaCheia()
+    {
+        _telaCheia = !_telaCheia;
+        if (_pronto) await JS.InvokeVoidAsync("appMapa.telaCheia", _elId, $"{_elId}-wrap", _telaCheia);
+    }
+
+    [JSInvokable]
+    public Task SaiuDaTelaCheia()
+    {
+        _telaCheia = false;
+        return InvokeAsync(StateHasChanged);
+    }
     private DotNetObjectReference<MapaPlantas>? _ref;
     private bool _pronto, _semMapa, _sujo = true, _arrastar;
     private string _busca = "", _corPor = "segmento", _usuario = "";
@@ -133,6 +230,7 @@
 
     protected override void OnParametersSet()
     {
+        _basePorPlanta = BaseInstalada.All().Where(b => b.ClientUnitId.Length > 0).GroupBy(b => b.ClientUnitId).ToDictionary(g => g.Key, g => g.ToList());
         Montar();
         _sujo = true;
     }
@@ -148,9 +246,12 @@
                 Id = d.Id, Nome = d.Nome, Empresa = d.Empresa, Cidade = d.Cidade, Uf = d.Uf, Segmento = d.Segmento, Vendedor = d.Vendedor,
                 Equipamentos = d.Equipamentos, Oportunidades = d.Oportunidades, Valor = d.Valor,
                 Lat = pos?.Lat, Lon = pos?.Lon, Origem = pos?.Origem ?? "",
-                Endereco = u.Endereco, Pais = u.Pais,
+                Endereco = u.Endereco, Pais = u.Pais, PaisRotulo = MapaDasPlantas.RotuloDoPais(u.Pais),
+                EquipTotal = d.Equipamentos,
+                Equips = _basePorPlanta.GetValueOrDefault(u.Id)?.Select(b => new EquipNoMapa(Rotulo(b.StatusFonte), Rotulo(b.OperatingStatus), b.Unidades)).ToList() ?? new(),
             };
         }).ToList();
+        AplicarFiltrosDeEquip();
         Colorir();
     }
 
@@ -180,7 +281,9 @@
         get
         {
             var termos = Textos.Simples(_busca).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            return _todos.Where(p => !_ocultas.Contains(p.Grupo)
+            return _todos.Where(p => !_ocultas.Contains(p.Grupo) && p.PassaEquip
+                && (_fSeg.Count == 0 || _fSeg.Contains(Chave(Rotulo(p.Segmento))))
+                && (_fPais.Count == 0 || _fPais.Contains(Chave(Rotulo(p.PaisRotulo))))
                 && termos.All(t => Textos.Simples($"{p.Nome} {p.Empresa} {p.Cidade} {p.Uf} {p.Segmento} {p.Vendedor}").Contains(t))).ToList();
         }
     }
