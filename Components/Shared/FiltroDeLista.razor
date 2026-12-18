@@ -1,0 +1,84 @@
+@* Filtro que recolhe: um botão "Segmento: Todos ▾"; ao clicar abre a lista com caixinhas. *@
+
+<div class="fl @(_aberto ? "aberto" : "") @(Marcados.Count > 0 ? "ativo" : "")">
+    <button type="button" class="fl-botao" title="@Titulo" @onclick="Alternar">
+        <span class="fl-tit">@Titulo</span>
+        <span class="fl-valor">@Resumo</span>
+        <span class="fl-seta">▾</span>
+    </button>
+    @if (_aberto)
+    {
+        <div class="fl-fundo" @onclick="Fechar"></div>
+        <div class="fl-lista">
+            @if (Opcoes.Count > 8)
+            {
+                <input class="cell fl-busca" placeholder="procurar…" value="@_busca" @oninput="e => _busca = e.Value?.ToString() ?? string.Empty" />
+            }
+            <div class="fl-acoes">
+                <button type="button" class="btn-link" @onclick="Todos">todos</button>
+                <button type="button" class="btn-link" @onclick="Limpar">limpar</button>
+            </div>
+            <div class="fl-itens">
+                @foreach (var o in Visiveis)
+                {
+                    var k = o.Chave;
+                    <label class="fl-item">
+                        <input type="checkbox" checked="@Marcados.Contains(k)" @onchange="() => Marcar(k)" />
+                        <span class="fl-rot">@o.Rotulo</span>
+                        <small title="@o.Qtd @Unidade">@o.Qtd</small>
+                    </label>
+                }
+                @if (!Visiveis.Any()) { <div class="fl-vazio">nada encontrado</div> }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Titulo { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<(string Chave, string Rotulo, int Qtd)> Opcoes { get; set; } = Array.Empty<(string, string, int)>();
+    /// <summary>As chaves marcadas (o componente altera este conjunto e avisa em Mudou).</summary>
+    [Parameter, EditorRequired] public HashSet<string> Marcados { get; set; } = new();
+    [Parameter] public EventCallback Mudou { get; set; }
+    [Parameter] public string Unidade { get; set; } = "";
+
+    private bool _aberto;
+    private string _busca = "";
+
+    private IEnumerable<(string Chave, string Rotulo, int Qtd)> Visiveis
+    {
+        get
+        {
+            var t = Textos.Simples(_busca);
+            return t.Length == 0 ? Opcoes : Opcoes.Where(o => Textos.Simples(o.Rotulo).Contains(t));
+        }
+    }
+
+    private string Resumo => Marcados.Count switch
+    {
+        0 => "Todos",
+        1 => Opcoes.FirstOrDefault(o => Marcados.Contains(o.Chave)).Rotulo ?? "1 selecionado",
+        var n => $"{n} selecionados",
+    };
+
+    private void Alternar() { _aberto = !_aberto; _busca = ""; }
+    private void Fechar() => _aberto = false;
+
+    private async Task Marcar(string chave)
+    {
+        if (!Marcados.Add(chave)) Marcados.Remove(chave);
+        await Mudou.InvokeAsync();
+    }
+
+    private async Task Todos()
+    {
+        foreach (var o in Visiveis) Marcados.Add(o.Chave);
+        await Mudou.InvokeAsync();
+    }
+
+    private async Task Limpar()
+    {
+        Marcados.Clear();
+        await Mudou.InvokeAsync();
+    }
+}

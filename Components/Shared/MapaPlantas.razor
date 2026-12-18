@@ -8,6 +8,21 @@
 @inject GeocodigoRepository Geocodigos
 
 <div id="@($"{_elId}-wrap")" class="mapa-wrap @(_telaCheia ? "cheia" : "")">
+    <div class="mapa-barra">
+        <span class="mapa-barra-tit">Filtros</span>
+        <FiltroDeLista Titulo="Segmento" Opcoes="OpcoesDe(p => p.Segmento)" Marcados="_fSeg" Mudou="FiltroMudou" Unidade="planta(s)" />
+        <FiltroDeLista Titulo="País" Opcoes="OpcoesDe(p => p.PaisRotulo)" Marcados="_fPais" Mudou="FiltroMudou" Unidade="planta(s)" />
+        <FiltroDeLista Titulo="Status (fonte)" Opcoes="OpcoesDeEquip(e => e.Status)" Marcados="_fStatus" Mudou="FiltroMudou" Unidade="equipamento(s)" />
+        <FiltroDeLista Titulo="Situação em campo" Opcoes="OpcoesDeEquip(e => e.Situacao)" Marcados="_fSit" Mudou="FiltroMudou" Unidade="equipamento(s)" />
+        @if (FiltrosAtivos > 0)
+        {
+            <button class="btn-link" @onclick="LimparFiltros">limpar filtros (@FiltrosAtivos)</button>
+        }
+        @if (_fStatus.Count + _fSit.Count > 0)
+        {
+            <span class="mapa-barra-nota">só as plantas com equipamento assim; o número é o desses equipamentos</span>
+        }
+    </div>
     <div class="mapa-area">
         <div id="@_elId" class="mapa @(_marcando is not null ? "marcando" : "")"></div>
         @if (_marcando is not null)
@@ -27,23 +42,6 @@
 
     <aside class="mapa-lado">
         <input class="cell" placeholder="Buscar planta, cliente, cidade…" value="@_busca" @oninput="e => { _busca = e.Value?.ToString() ?? string.Empty; _sujo = true; }" />
-        <div class="mapa-filtros">
-            <div class="mapa-filtros-cab">
-                <strong>Filtros</strong>
-                @if (FiltrosAtivos > 0)
-                {
-                    <button class="btn-link" @onclick="LimparFiltros">limpar (@FiltrosAtivos)</button>
-                }
-            </div>
-            @Filtro("Segmento", "seg", _fSeg, OpcoesDe(p => p.Segmento), "planta(s)")
-            @Filtro("País", "pais", _fPais, OpcoesDe(p => p.PaisRotulo), "planta(s)")
-            @Filtro("Status (fonte)", "status", _fStatus, OpcoesDeEquip(e => e.Status), "equipamento(s)")
-            @Filtro("Situação em campo", "sit", _fSit, OpcoesDeEquip(e => e.Situacao), "equipamento(s)")
-            @if (_fStatus.Count + _fSit.Count > 0)
-            {
-                <div class="nota">Com filtro de status ou situação, aparecem só as plantas com algum equipamento assim, e o número é o desses equipamentos.</div>
-            }
-        </div>
         <div class="mapa-cor-por">
             Cor por
             @foreach (var (cod, nome) in new[] { ("segmento", "Segmento"), ("vendedor", "Vendedor"), ("oportunidade", "Oportunidades") })
@@ -152,24 +150,8 @@
         _todos.SelectMany(p => p.Equips).GroupBy(e => Chave(campo(e))).Select(g => (g.Key, campo(g.First()), g.Sum(e => e.Unidades)))
             .OrderBy(x => x.Item2 == "Sem informação").ThenByDescending(x => x.Item3).ThenBy(x => x.Item2).ToList();
 
-    private RenderFragment Filtro(string titulo, string cod, HashSet<string> marcados, List<(string Chave, string Rotulo, int Qtd)> opcoes, string unidade) => __builder =>
+    private void FiltroMudou()
     {
-        if (opcoes.Count == 0) return;
-        <div class="mapa-filtro">
-            <span class="mapa-filtro-tit">@titulo</span>
-            <div class="mapa-filtro-ops">
-                @foreach (var o in opcoes)
-                {
-                    var k = o.Chave;
-                    <button class="chip @(marcados.Contains(k) ? "active" : "")" title="@o.Qtd @unidade" @onclick="() => AlternarFiltro(marcados, k)">@o.Rotulo <small>@o.Qtd</small></button>
-                }
-            </div>
-        </div>
-    };
-
-    private void AlternarFiltro(HashSet<string> marcados, string chave)
-    {
-        if (!marcados.Add(chave)) marcados.Remove(chave);
         AplicarFiltrosDeEquip();
         _sujo = true;
     }
