@@ -33,6 +33,7 @@
     <button class="tab @(_aba == "plantas" ? "active" : "")" @onclick='() => _aba = "plantas"'>Por planta</button>
     <button class="tab @(_aba == "equipamentos" ? "active" : "")" @onclick='() => _aba = "equipamentos"'>Por equipamento</button>
     <button class="tab @(_aba == "mapa" ? "active" : "")" @onclick='() => _aba = "mapa"'>Mapa</button>
+    <button class="tab @(_aba == "validacao" ? "active" : "")" @onclick='() => _aba = "validacao"'>Validação da base</button>
 </div>
 
 @if (_aba == "equipamentos")
@@ -42,6 +43,10 @@
 else if (_aba == "mapa")
 {
     <MapaPlantas Plantas="_all" Dados="PontoDoMapa" />
+}
+else if (_aba == "validacao")
+{
+    <ValidacaoDaBasePainel />
 }
 else
 {

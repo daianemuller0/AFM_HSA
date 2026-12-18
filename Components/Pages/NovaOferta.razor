@@ -3031,6 +3031,25 @@ else
     /// preço meta, última venda e preço já enviado). As listas dos campos
     /// aprendem com o que a equipe digita (NovaOferta.Listas.cs).
     /// </summary>
+    private RenderFragment ValidarEquipamento(InstalledBase b) => __builder =>
+    {
+        var v = ValidacoesDaBase.GetValueOrDefault(b.Id);
+        var fonte = string.IsNullOrWhiteSpace(b.OperatingStatus) ? "sem informação" : b.OperatingStatus;
+        <div class="valida-eq">
+            <span class="valida-tit">Este equipamento está:</span>
+            <button type="button" class="valida-op @(v?.Operando == true ? "ativo" : "")" @onclick="() => ValidarSituacao(b, true)" @onclick:preventDefault="true">▶ Em operação</button>
+            <button type="button" class="valida-pa @(v is not null && !v.Operando ? "ativo" : "")" @onclick="() => ValidarSituacao(b, false)" @onclick:preventDefault="true">■ Parado</button>
+            @if (v is not null)
+            {
+                <small class="valida-info">✓ validado por @(v.Usuario.Length > 0 ? v.Usuario : "—") em @(v.Quando?.ToString("dd/MM/yyyy") ?? v.Data)@(v.Proposta.Length > 0 ? $" ({v.Proposta})" : "")</small>
+            }
+            else
+            {
+                <small class="valida-info">ainda não validado · na base: @fonte · confirme para acertar a base instalada</small>
+            }
+        </div>
+    };
+
     private RenderFragment CamposDoItem(CommercialOfferItem it, bool novo) => __builder =>
     {
         var r = RefDoItem(it);
@@ -3087,6 +3106,7 @@ else
                     @if (InstaladoDoItem(it) is not null)
                     {
                         <small class="it-nota it-ligado">✓ equipamento da planta: ao salvar, a proposta aparece em "Propostas abertas" na ficha dele</small>
+                        @ValidarEquipamento(InstaladoDoItem(it)!)
                     }
                     else if (plantaDoItem.Length > 0)
                     {

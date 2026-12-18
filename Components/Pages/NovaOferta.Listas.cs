@@ -156,6 +156,19 @@ public partial class NovaOferta
     private InstalledBase? InstaladoDoItem(CommercialOfferItem it) =>
         it.InstalledBaseId.Length > 0 ? _base.FirstOrDefault(b => b.Id == it.InstalledBaseId) : null;
 
+    // ---- validação da base: quem faz a proposta confirma se o equipamento está em operação ou parado ----
+
+    [Inject] private ValidacaoDaBaseRepository Validacoes { get; set; } = default!;
+    private Dictionary<string, ValidacaoDoEquipamento>? _validacoes;
+    private Dictionary<string, ValidacaoDoEquipamento> ValidacoesDaBase => _validacoes ??= Validacoes.Todas();
+
+    private void ValidarSituacao(InstalledBase b, bool operando)
+    {
+        var v = Validacoes.Validar(b, operando, _usuario, _o.OfferCode);
+        ValidacoesDaBase[b.Id] = v;
+        _msg = $"Situação de {RotuloDoInstalado(b)} validada: {v.Situacao}.";
+    }
+
     /// <summary>Liga o item no equipamento instalado: o modelo, o serial e a TAG vêm dele.</summary>
     private void LigarAoInstalado(CommercialOfferItem it, InstalledBase b)
     {

@@ -1,0 +1,161 @@
+@* Quanto da base instalada a equipe já validou (aba de Clientes e Unidades). *@
+@inject InstalledBaseRepository BaseInstalada
+@inject ValidacaoDaBaseRepository Validacoes
+@inject ClientUnitRepository Unidades
+@inject CompanyRepository Empresas
+
+@{
+    var total = _linhas.Sum(l => l.Unidades);
+    var validados = _linhas.Where(l => l.V is not null).Sum(l => l.Unidades);
+    var operando = _linhas.Where(l => l.V?.Operando == true).Sum(l => l.Unidades);
+    var parados = validados - operando;
+    var ultimos30 = _linhas.Where(l => l.V?.Quando is { } q && q >= DateTime.Today.AddDays(-30)).Sum(l => l.Unidades);
+}
+
+<div class="vb-legenda">
+    <span><i class="vb-cor op"></i>Validado: em operação</span>
+    <span><i class="vb-cor pa"></i>Validado: parado</span>
+    <span><i class="vb-cor nv"></i>Ainda não validado</span>
+</div>
+
+<div class="kpis">
+    <div class="kpi"><div class="kpi-label">Validado da base</div><div class="kpi-value">@Pct(validados, total)</div><small class="vb-sub">@validados de @total equipamento(s)</small></div>
+    <div class="kpi"><div class="kpi-label">Validados em operação</div><div class="kpi-value">@operando</div><small class="vb-sub">@Pct(operando, validados) dos validados</small></div>
+    <div class="kpi"><div class="kpi-label">Validados parados</div><div class="kpi-value">@parados</div><small class="vb-sub">@Pct(parados, validados) dos validados</small></div>
+    <div class="kpi"><div class="kpi-label">Validados nos últimos 30 dias</div><div class="kpi-value">@ultimos30</div><small class="vb-sub">equipamento(s)</small></div>
+</div>
+
+<div class="panel vb-panel">
+    <div class="dash-title">Base instalada inteira</div>
+    @Barra(operando, parados, total - validados, total, true)
+</div>
+
+<div class="vb-grade">
+    <div class="panel vb-panel">
+        <div class="dash-title">Por segmento</div>
+        @TabelaDeGrupos(_linhas.GroupBy(l => l.Segmento))
+    </div>
+    <div class="panel vb-panel">
+        <div class="dash-title">Por país</div>
+        @TabelaDeGrupos(_linhas.GroupBy(l => l.Pais))
+    </div>
+</div>
+
+<div class="vb-grade">
+    <div class="panel vb-panel">
+        <div class="dash-title">Validações por mês <small class="vb-sub">(equipamentos, pela última validação de cada um)</small></div>
+        @{
+            var meses = Enumerable.Range(0, 12).Select(i => new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(i - 11)).ToList();
+            var porMes = meses.Select(m => (Mes: m, Qtd: _linhas.Where(l => l.V?.Quando is { } q && q.Year == m.Year && q.Month == m.Month).Sum(l => l.Unidades))).ToList();
+            var maxMes = Math.Max(1, porMes.Max(x => x.Qtd));
+        }
+        <div class="vb-colunas">
+            @foreach (var (mes, qtd) in porMes)
+            {
+                var rotulo = mes.ToString("MMM/yy", new System.Globalization.CultureInfo("pt-BR"));
+                <div class="vb-col" title="@rotulo: @qtd equipamento(s) validado(s)">
+                    <span class="vb-col-n">@(qtd > 0 ? qtd.ToString() : "")</span>
+                    <span class="vb-col-barra" style="height:@(qtd * 78 / maxMes)%"></span>
+                    <span class="vb-col-rot">@rotulo</span>
+                </div>
+            }
+        </div>
+    </div>
+    <div class="panel vb-panel">
+        <div class="dash-title">Quem mais validou</div>
+        @{
+            var porPessoa = _linhas.Where(l => l.V is not null).GroupBy(l => l.V!.Usuario.Length > 0 ? l.V.Usuario : "(sem nome)")
+                .Select(g => (Nome: g.Key, Qtd: g.Sum(l => l.Unidades))).OrderByDescending(x => x.Qtd).Take(10).ToList();
+            var maxPessoa = Math.Max(1, porPessoa.Select(x => x.Qtd).DefaultIfEmpty(0).Max());
+        }
+        @if (porPessoa.Count == 0)
+        {
+            <div class="nota">Ninguém validou ainda. Na proposta, ao escolher um equipamento da planta, confirme se ele está em operação ou parado.</div>
+        }
+        @foreach (var (nome, qtd) in porPessoa)
+        {
+            <div class="vb-linha" title="@nome: @qtd equipamento(s)">
+                <span class="vb-nome">@nome</span>
+                <span class="vb-trilha"><span class="vb-seg azul" style="width:@(qtd * 100.0 / maxPessoa)%"></span></span>
+                <span class="vb-num">@qtd</span>
+            </div>
+        }
+    </div>
+</div>
+
+<div class="panel vb-panel">
+    <div class="dash-title">Plantas com mais equipamentos a validar</div>
+    <table class="grid">
+        <thead><tr><th>Cliente</th><th>Planta</th><th class="right">Equipamentos</th><th class="right">Validados</th><th style="width:38%">Situação</th></tr></thead>
+        <tbody>
+            @foreach (var g in _linhas.Where(l => l.PlantaId.Length > 0).GroupBy(l => l.PlantaId)
+                         .Select(g => (Id: g.Key, Itens: g.ToList(), Falta: g.Where(l => l.V is null).Sum(l => l.Unidades)))
+                         .Where(x => x.Falta > 0).OrderByDescending(x => x.Falta).Take(15))
+            {
+                var t = g.Itens.Sum(l => l.Unidades);
+                var op = g.Itens.Where(l => l.V?.Operando == true).Sum(l => l.Unidades);
+                var pa = g.Itens.Where(l => l.V is not null && !l.V.Operando).Sum(l => l.Unidades);
+                <tr>
+                    <td>@g.Itens[0].Cliente</td>
+                    <td><a href="@($"/clientes/{g.Id}")">@g.Itens[0].Planta</a></td>
+                    <td class="right">@t</td>
+                    <td class="right">@(op + pa) · @Pct(op + pa, t)</td>
+                    <td>@Barra(op, pa, t - op - pa, t, false)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    private sealed record Linha(string PlantaId, string Cliente, string Planta, string Segmento, string Pais, int Unidades, ValidacaoDoEquipamento? V);
+    private List<Linha> _linhas = new();
+
+    protected override void OnInitialized()
+    {
+        var validacoes = Validacoes.Todas();
+        var unidades = Unidades.All().GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First());
+        var empresas = Empresas.All().GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First().Nome);
+        static string Ou(string? s, string padrao) => string.IsNullOrWhiteSpace(s) ? padrao : s.Trim();
+        _linhas = BaseInstalada.All().Select(b =>
+        {
+            var u = unidades.GetValueOrDefault(b.ClientUnitId);
+            return new Linha(b.ClientUnitId,
+                Ou(u is not null ? empresas.GetValueOrDefault(u.CompanyId, "") : b.Client, "—"),
+                Ou(u?.NomeUnidade ?? b.PlantName, "—"),
+                Ou(u?.Segmento ?? b.Industry, "Sem segmento"),
+                MapaDasPlantas.RotuloDoPais(u?.Pais ?? b.Country),
+                b.Unidades, validacoes.GetValueOrDefault(b.Id));
+        }).ToList();
+    }
+
+    private static string Pct(int parte, int total) => total <= 0 ? "0%" : (parte * 100.0 / total).ToString("0.#", new System.Globalization.CultureInfo("pt-BR")) + "%";
+
+    /// <summary>Barra empilhada: em operação | parado | não validado, com os números escritos.</summary>
+    private RenderFragment Barra(int op, int pa, int nv, int total, bool grande) => __builder =>
+    {
+        var t = Math.Max(total, 1);
+        <div class="vb-barra @(grande ? "grande" : "")" title="Em operação: @op · Parado: @pa · Não validado: @nv">
+            @if (op > 0) { <span class="vb-seg op" style="width:@(op * 100.0 / t)%">@(grande || op * 100 / t >= 12 ? op.ToString() : "")</span> }
+            @if (pa > 0) { <span class="vb-seg pa" style="width:@(pa * 100.0 / t)%">@(grande || pa * 100 / t >= 12 ? pa.ToString() : "")</span> }
+            @if (nv > 0) { <span class="vb-seg nv" style="width:@(nv * 100.0 / t)%">@(grande || nv * 100 / t >= 12 ? nv.ToString() : "")</span> }
+        </div>
+    };
+
+    private RenderFragment TabelaDeGrupos(IEnumerable<IGrouping<string, Linha>> grupos) => __builder =>
+    {
+        var lista = grupos.Select(g => (Nome: g.Key, T: g.Sum(l => l.Unidades),
+                Op: g.Where(l => l.V?.Operando == true).Sum(l => l.Unidades),
+                Pa: g.Where(l => l.V is not null && !l.V.Operando).Sum(l => l.Unidades)))
+            .OrderByDescending(x => x.T).Take(12).ToList();
+        @foreach (var g in lista)
+        {
+            var v = g.Op + g.Pa;
+            <div class="vb-linha">
+                <span class="vb-nome" title="@g.Nome">@g.Nome</span>
+                <span class="vb-trilha">@Barra(g.Op, g.Pa, g.T - v, g.T, false)</span>
+                <span class="vb-num" title="@v de @g.T validados">@Pct(v, g.T)</span>
+            </div>
+        }
+    };
+}
