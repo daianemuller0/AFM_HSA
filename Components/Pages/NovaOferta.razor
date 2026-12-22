@@ -905,14 +905,15 @@
         <span class="dash-sub">os mesmos campos e listas da planilha R_HSAXYZ0000-0</span>
     </div>
     <div class="form3">
-        <label id="f-margem-cab">Segmento (margem)
-            <span class="com-sufixo">
-                <input class="cell num" type="number" min="0" max="99" step="0.1" value="@Pct100(_o.MargemAlvo)"
-                       @onchange="MudarMargemDoCabecalho" />
-                <span>%</span>
+        @* a margem é UMA só: definida na etapa 4 (pela margem ou a partir do preço); aqui só aparece *@
+        <div class="campo" id="f-margem-cab">Margem
+            <span class="margem-cab">
+                <strong>@Pct(PricingAtual(Custos).Margem)</strong>
+                <span class="nota">@(PelaMargem ? "pedida" : "resultante do preço de venda")</span>
             </span>
-            <small class="pricing-dica">a margem pedida no pricing · padrão @Pct(ListasDoPricing.MargemPadraoDo(_o.SegmentoMargem))</small>
-        </label>
+            <small class="pricing-dica">definida na etapa 4 · Preço (padrão do segmento @Pct(ListasDoPricing.MargemPadraoDo(_o.SegmentoMargem))) ·
+                <button class="btn-link" @onclick="() => IrParaEtapa(4)">ir para o preço</button></small>
+        </div>
         <label id="f-bu">BU
             <select class="cell" value="@_o.Bu" @onchange="MudarBu">
                 <option value="">preencher</option>

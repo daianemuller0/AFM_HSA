@@ -2285,3 +2285,5 @@ tr.td-editando td { background: #f0f7ff; }
 .it-meta-usar { font-size: 11px; font-weight: 600; margin-left: 4px; padding: 0 2px; }
 .it-meta-on { font-size: 11px; font-weight: 600; color: #047857 !important; margin-left: 4px; }
 .it-meta-todos { padding: 3px 10px; font-size: 12px; }
+.margem-cab { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; }
+.margem-cab strong { font-size: 18px; }
