@@ -225,6 +225,32 @@ public sealed class CalculoPlanilhaVentilador
 
     private double _pesoMpMo;
 
+    // ---------------- quantidade e horas digitadas ----------------
+
+    /// <summary>A quantidade digitada na linha (coluna G); null = a da planilha.</summary>
+    private double? GDigitado(int r) => _p.Celulas.TryGetValue("G" + r, out var s) && s.Trim().Length > 0 && !GsDaPlanilha.Contains(r)
+        ? Numero(s) : null;
+
+    /// <summary>As linhas em que a planilha já pede a quantidade (0 / 1 / qtd).</summary>
+    private static readonly HashSet<int> GsDaPlanilha = new() { 90, 91, 92, 93, 94, 95, 119, 120, 121, 122, 165, 166, 167, 168, 169, 170, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 243, 245, 247, 258, 259, 260, 261, 262, 263, 265, 266, 267, 268, 281, 282, 283, 288, 289, 290, 291, 292, 298, 299 };
+
+    /// <summary>A pessoa preencheu a linha (peso / quantidade / horas digitados): ela entra mesmo fora do escopo.</summary>
+    private bool Preenchida(int r) =>
+        GDigitado(r) is > 0
+        || (_p.Celulas.TryGetValue("E" + r, out var e) && Numero(e) is > 0)
+        || (_p.Celulas.TryGetValue("H" + r, out var h) && Numero(h) is > 0);
+
+    /// <summary>
+    /// A quantidade da linha: a digitada; senão a da planilha; e, se a planilha dá 0 mas a
+    /// pessoa preencheu o peso ou as horas, 1 por ventilador (a linha entra).
+    /// </summary>
+    private double Gq(int r, double g)
+    {
+        if (GDigitado(r) is { } d) return d;
+        if (g == 0 && Preenchida(r)) return Math.Max(Q, 1);
+        return g;
+    }
+
     // ---------------- montagem das linhas ----------------
 
     private string _bloco = "";
@@ -232,6 +258,11 @@ public sealed class CalculoPlanilhaVentilador
     private void Add(int r, string item, string desc, string tipo, double g, double? h, string material, string recurso,
         double? k, string kTexto = "", string d = "", string e = "", string fcol = "", string como = "")
     {
+        g = Gq(r, g);
+        // horas digitadas (qualquer linha de mão de obra)
+        if (tipo == "MO" && _p.Celulas.TryGetValue("H" + r, out var hs) && Numero(hs) is { } hd) h = hd;
+        // a linha entrou pela quantidade digitada: sem a medida da planilha, vale o peso digitado (ou 1 un.)
+        if (h is null && g > 0) h = N("E" + r) ?? (tipo == "PC" ? 1 : null);
         var l = CustoPorPeca(r, h, k, material);
         var m = r == 72 ? 0 : l * g;   // M72 = IFS(L5=0,0,…): L5 está vazia, a planilha zera o revestimento do rotor
         _linhas[r] = new Linha(r, _bloco, item, desc, tipo, g, h, material, recurso, k, kTexto, l, m, d, e, fcol, como);
@@ -241,6 +272,7 @@ public sealed class CalculoPlanilhaVentilador
     private double CustoPorPeca(int r, double? h, double? k, string material)
     {
         if (h is not { } hh || k is not { } kk) return 0;
+        if (Preenchida(r)) return kk * hh;   // preenchida pela pessoa: entra mesmo com o escopo excluso
         var semMat = material.Trim() == "-";
         switch (r)
         {
@@ -264,7 +296,7 @@ public sealed class CalculoPlanilhaVentilador
     }
 
     /// <summary>E/(G/qtd): o peso total da seleção dividido pelas peças de um ventilador.</summary>
-    private double? PorPeca(int r, double g) => g == 0 ? null : (N(("E" + r)) ?? 0) / (g / Math.Max(Q, 1));
+    private double? PorPeca(int r, double g) => (g = Gq(r, g)) == 0 ? null : (N(("E" + r)) ?? 0) / (g / Math.Max(Q, 1));
 
     // linha MP+MO padrão da caldeiraria
     private void MpMo(int r, string item, string desc, double g, double? h, string? material = null)
@@ -354,23 +386,23 @@ public sealed class CalculoPlanilhaVentilador
         var rotorIn = EscEh("G23", Incluso);
         var howden = Eq(Familia, "Howden");
         {   // 62 anel de entrada
-            var g = rotorIn && howden ? q * NE : 0;
+            var g = Gq(62, rotorIn && howden ? q * NE : 0);
             double? h = g == 0 ? 0 : !rotorIn ? null : inox && anel.Esp2 ? null : howden && rotorIn && anel.PesoBruto is { } p && !double.IsNaN(p) ? Math.Round(p, 0) : null;
             if (g > 0 && inox && anel.Esp2) _avisos.Add("Anel de entrada: rotor em inox com chapa acima de 2\" — CONSULTAR (como na planilha).");
             Mpl(62, "Rotor", "Anel de entrada [+]", g, h, menosEhZero: false);
         }
         {   // 63 palhetas
-            var g = !rotorIn ? 0 : (Eq(Familia, "Howden") || Eq(Familia, "Solyvent")) ? q * palhetas * NE : q;
+            var g = Gq(63, !rotorIn ? 0 : (Eq(Familia, "Howden") || Eq(Familia, "Solyvent")) ? q * palhetas * NE : q);
             double? h = g == 0 ? 0 : (N0("E63") / (g / Math.Max(q, 1))) * 1.3 * (inox ? 1.1 : 1);
             Mpl(63, "Rotor", "Palhetas", g, h, menosEhZero: false);
         }
         {   // 64 disco central / traseiro
-            var g = rotorIn ? q : 0;
+            var g = Gq(64, rotorIn ? q : 0);
             double? h = g == 0 ? 0 : (N0("E64") / (g / Math.Max(q, 1))) * 1.35 * (inox ? 1.1 : 1);
             Mpl(64, "Rotor", "Disco central / traseiro", g, h, menosEhZero: false);
         }
         {   // 65 disco lateral
-            var g = rotorIn ? q * NE : 0;
+            var g = Gq(65, rotorIn ? q * NE : 0);
             var e = N0("E65");
             var f1 = g == 0 ? 0 : (Eq(Familia, "Howden") || Eq(Familia, "Solyvent") || Eq(Familia, "Bufalo")) ? 1.42 : 1.48;
             var f2 = g == 0 ? 0 : rot is null ? 0 : cone != "Reto" ? 0.06 : 0;
@@ -378,19 +410,21 @@ public sealed class CalculoPlanilhaVentilador
             Mpl(65, "Rotor", "Disco lateral", g, f1 * e + f2 * e + f3 * e, menosEhZero: false);
         }
         {   // 66 cone de proteção do cubo
-            var on = rotorIn && howden;
-            var g = on ? q * NE : 0;
-            double? h = on ? (NE == 0 ? null : N0("E66") / NE) : 0;
+            var g = Gq(66, rotorIn && howden ? q * NE : 0);
+            double? h = g > 0 ? (NE == 0 ? N0("E66") : N0("E66") / NE) : 0;
             Mpl(66, "Rotor", "Cone de proteção do cubo", g, h, menosEhZero: false);
         }
         var desg = Esc("G24");
         var desgIn = !Eq(desg, Excluso);
         {   // 67..70 proteções de desgaste
-            var g67 = desgIn ? q * palhetas * NE : 0;
-            Mpl(67, "Rotor", "Prot. desgaste [Palhetas]", g67, desgIn ? (NE * palhetas == 0 ? null : Math.Round(N0("E67") / (NE * palhetas), 1)) : 0, menosEhZero: false);
-            Mpl(68, "Rotor", "Prot. desgaste [Disco Cen./Tr.]", desgIn ? q : 0, desgIn ? N0("E68") / Math.Max(q, 1) : 0, menosEhZero: false);
-            Mpl(69, "Rotor", "Prot. desgaste [Disco Lat.]", desgIn ? q * NE : 0, desgIn ? (NE == 0 ? null : N0("E69") / NE) : 0, menosEhZero: false);
-            Mpl(70, "Rotor", "Prot. desgaste [Cone]", desgIn ? q * NE : 0, desgIn ? (NE == 0 ? null : N0("E70") / NE) : 0, menosEhZero: false);
+            var g67 = Gq(67, desgIn ? q * palhetas * NE : 0);
+            Mpl(67, "Rotor", "Prot. desgaste [Palhetas]", g67, g67 > 0 ? (NE * palhetas == 0 ? N0("E67") / Math.Max(g67 / Math.Max(q, 1), 1) : Math.Round(N0("E67") / (NE * palhetas), 1)) : 0, menosEhZero: false);
+            var g68 = Gq(68, desgIn ? q : 0);
+            Mpl(68, "Rotor", "Prot. desgaste [Disco Cen./Tr.]", g68, g68 > 0 ? N0("E68") / Math.Max(q, 1) : 0, menosEhZero: false);
+            var g69 = Gq(69, desgIn ? q * NE : 0);
+            Mpl(69, "Rotor", "Prot. desgaste [Disco Lat.]", g69, g69 > 0 ? (NE == 0 ? N0("E69") : N0("E69") / NE) : 0, menosEhZero: false);
+            var g70 = Gq(70, desgIn ? q * NE : 0);
+            Mpl(70, "Rotor", "Prot. desgaste [Cone]", g70, g70 > 0 ? (NE == 0 ? N0("E70") : N0("E70") / NE) : 0, menosEhZero: false);
         }
         Pc(71, "Rotor", "Parafusos ch. Desgaste", Eq(desg, "Parafusada") ? q : 0, null);
         Pc(72, "Rotor", "Revestimento", EscEh("G25", Incluso) ? q : 0, null);
@@ -411,8 +445,13 @@ public sealed class CalculoPlanilhaVentilador
                 {
                     var item = l.Codigo == "desconto-rotor" ? "Rotor" : l.Categoria;
                     var h = l.Medida is { } m ? (double)m : (double?)null;
-                    var lin = new Linha(r, _bloco, item, l.Descricao, l.Tipo, (double)l.Qtd, h, l.Material, l.Tipo == "MO" ? "Fábrica" : "",
-                        (double)l.Valor, "", (double)l.PorPeca, (double)l.Total, "", "", "", l.Como);
+                    var g = (double)l.Qtd; var porPeca = (double)l.PorPeca; var tot = (double)l.Total;
+                    var mudou = false;
+                    if (l.Tipo == "MO" && r != 74 && _p.Celulas.TryGetValue("H" + r, out var hs) && Numero(hs) is { } hd) { h = hd; mudou = true; }
+                    if (GDigitado(r) is { } gd) { g = gd; mudou = true; }
+                    if (mudou) { porPeca = h is { } hh ? (double)l.Valor * hh : 0; tot = porPeca * g; }
+                    var lin = new Linha(r, _bloco, item, l.Descricao, l.Tipo, g, h, l.Material, l.Tipo == "MO" ? "Fábrica" : "",
+                        (double)l.Valor, "", porPeca, tot, "", "", "", l.Como);
                     _linhas[r] = lin;
                 }
             _avisos.AddRange(det.Avisos);
@@ -448,7 +487,7 @@ public sealed class CalculoPlanilhaVentilador
         var f114 = CavaletePeso();
         var e117 = BaseMotorPeso();
 
-        Func<int, double, double?> hp = (r, g) => g == 0 ? null : N0("E" + r) / (g / Math.Max(q, 1));
+        Func<int, double, double?> hp = (r, g) => (g = Gq(r, g)) == 0 ? null : N0("E" + r) / (g / Math.Max(q, 1));
         var hMpMo = new Dictionary<int, double?>
         {
             [101] = hp(101, g101), [102] = hp(102, g102), [105] = hp(105, g105), [106] = hp(106, g106), [107] = hp(107, g107),
@@ -528,6 +567,8 @@ public sealed class CalculoPlanilhaVentilador
 
         // ======== totais e resumo (304–342) ========
         var linhas = _linhas.Values.OrderBy(l => l.Numero).ToList();
+        foreach (var l in linhas.Where(l => l.G > 0 && l.M == 0 && Preenchida(l.Numero)))
+            _avisos.Add($"{l.Descricao.Replace(" [+]", "")}: preenchida, mas sem custo — escolha o material ou o valor.");
         var total = linhas.Sum(l => l.M);
         var resumo = Resumo(linhas, q);
         var pesoMp = resumo.Where(r => r.Tipo is "MP" or "MP+MO").Sum(r => r.PesoUnitario);
@@ -545,6 +586,7 @@ public sealed class CalculoPlanilhaVentilador
     private void PcDias(int r, string item, string desc, double g, double dias)
     {
         // M = L × G × E (E = dias de viagem: técnico + mobilização)
+        g = Gq(r, g);
         var k = N("K" + r) ?? 0;
         var h = g == 0 ? (double?)null : 1;
         var lin = h is null ? 0 : k;
@@ -621,7 +663,7 @@ public sealed class CalculoPlanilhaVentilador
     private AcessoriosCalc Acessorios(int q)
     {
         var a = new AcessoriosCalc();
-        Func<int, double, double?> hp = (r, g) => g == 0 ? null : N0("E" + r) / (g / Math.Max(q, 1));
+        Func<int, double, double?> hp = (r, g) => (g = Gq(r, g)) == 0 ? null : N0("E" + r) / (g / Math.Max(q, 1));
         var duplo = Entrada == "Duplo" ? 2 : 1;
 
         var chumbOn = EscEh("G35", Incluso) ? q : 0;
@@ -766,7 +808,7 @@ public sealed class CalculoPlanilhaVentilador
 
     private void Comprados(int q)
     {
-        Func<int, double, double?> hp = (r, g) => g == 0 ? null : N0("E" + r) / (g / Math.Max(q, 1));
+        Func<int, double, double?> hp = (r, g) => (g = Gq(r, g)) == 0 ? null : N0("E" + r) / (g / Math.Max(q, 1));
         var arr37 = Arr37 ? 2 : 1;
         Pc(176, "Produtos Comprados", "Embalagem", q > 0 ? q : 0, hp(176, q > 0 ? q : 0));
         {   // 177 acoplamento: modelo pelo torque (C766) e Ø (C770:C771)

@@ -62,41 +62,42 @@
     <table class="pv-tabela">
         <thead>
             <tr>
-                <th>Item</th><th>Parte, Peça e/ou Serviço</th><th class="pv-aux">D</th><th class="pv-aux">E</th><th class="pv-aux">F</th>
-                <th class="right">Qtd [un.]</th><th class="right">Peso [kg] / [m²] / [HH]</th><th>Material</th><th class="right">Valor [R$]</th>
-                <th class="right">Custo / peça [R$]</th><th class="right">Custo total [R$]</th><th>Tipo</th><th class="right" title="Coluna P: valor especial (substitui o da tabela)">Especial</th>
+                <th>Parte, Peça e/ou Serviço</th>
+                <th class="right" title="Quantidade (pode alterar; vazio = a da planilha)">Qtd</th>
+                <th class="right" title="Peso da seleção [kg] / m² / horas — o valor por peça aparece embaixo quando a planilha converte">Peso / m² / HH</th>
+                <th>Material / recurso · tipo</th><th class="right">Valor [R$]</th>
+                <th class="right">Custo / peça</th><th class="right">Custo total</th>
+                <th class="right" title="Coluna P: valor especial (substitui o da tabela)">Esp.</th>
             </tr>
         </thead>
         @foreach (var bloco in r.Linhas.GroupBy(l => l.Bloco))
         {
             var totBloco = bloco.Sum(l => l.M);
             <tbody>
-                <tr class="pv-bloco"><td colspan="10">@bloco.Key</td><td class="right">@Rs(totBloco)</td><td colspan="2"></td></tr>
+                <tr class="pv-bloco"><td colspan="6">@bloco.Key</td><td class="right">@Rs(totBloco)</td><td></td></tr>
                 @foreach (var l in bloco)
                 {
                     if (_soEmUso && l.G == 0 && l.M == 0) continue;
                     <tr class="@(l.G > 0 ? "pv-uso" : "pv-fora")" title="@l.Como">
-                        <td class="pv-item">@l.Item</td>
-                        <td>@(TemDetalhe(l.Numero) ? l.Descricao.Replace(" [+]", "") : l.Descricao) @Mais(l.Numero)</td>
-                        <td class="pv-aux">@(Celula(l, 'D'))</td>
-                        <td class="pv-aux">@(Celula(l, 'E'))</td>
-                        <td class="pv-aux">@(Celula(l, 'F'))</td>
+                        <td class="pv-parte">
+                            <div class="pv-desc">@(TemDetalhe(l.Numero) ? l.Descricao.Replace(" [+]", "") : l.Descricao) @Mais(l.Numero)</div>
+                            <div class="pv-sub"><span class="pv-item">@l.Item</span>@Extras(l)</div>
+                        </td>
                         <td class="right">@QtdCelula(l)</td>
                         <td class="right">@HCelula(l)</td>
-                        <td>@MaterialCelula(l)</td>
+                        <td>@MaterialCelula(l)<span class="pv-tipo">@l.Tipo</span></td>
                         <td class="right">@KCelula(l)</td>
                         <td class="right">@(l.L == 0 ? "" : Rs(l.L))</td>
                         <td class="right"><strong>@(l.M == 0 ? "" : Rs(l.M))</strong></td>
-                        <td>@l.Tipo</td>
                         <td class="right">@PCelula(l)</td>
                     </tr>
-                    @if (_aberto == l.Numero) { <tr class="pv-detalhe"><td colspan="13">@Detalhe(l.Numero, r)</td></tr> }
+                    @if (_aberto == l.Numero) { <tr class="pv-detalhe"><td colspan="8">@Detalhe(l.Numero, r)</td></tr> }
                 }
             </tbody>
         }
         <tfoot>
-            <tr class="pv-total"><td colspan="10">Total</td><td class="right">@Rs(r.Total)</td><td colspan="2"></td></tr>
-            @if (F.Quantidade > 1) { <tr class="pv-total"><td colspan="10">Por ventilador</td><td class="right">@Rs(r.PorVentilador)</td><td colspan="2"></td></tr> }
+            <tr class="pv-total"><td colspan="6">Total</td><td class="right">@Rs(r.Total)</td><td></td></tr>
+            @if (F.Quantidade > 1) { <tr class="pv-total"><td colspan="6">Por ventilador</td><td class="right">@Rs(r.PorVentilador)</td><td></td></tr> }
         </tfoot>
     </table>
 </div>
@@ -281,45 +282,80 @@
         <input class="cell pv-in @largura" value="@C(a)" @onchange="e => Gravar(a, Txt(e))" />
     };
 
-    private RenderFragment Celula(CalculoPlanilhaVentilador.Linha l, char col) => __builder =>
+    private static readonly Dictionary<string, string> NomesDasCelulas = new()
     {
-        var a = $"{col}{l.Numero}";
-        if (!EixoOuCubo(l.Numero) && Entrada(a))
+        ["D141"] = "largura [mm]", ["F141"] = "altura [mm]", ["D142"] = "largura [mm]", ["F142"] = "altura [mm]",
+        ["D114"] = "mancal", ["E114"] = "frame do motor", ["D155"] = "modelo", ["E155"] = "Ø", ["D156"] = "modelo", ["E156"] = "Ø",
+        ["D183"] = "Ø", ["F183"] = "material", ["D192"] = "fabricante", ["F192"] = "torque", ["D86"] = "ponteira forjada?",
+        ["E196"] = "Ø rolamento", ["E203"] = "Ø mancal",
+    };
+
+    private static string Dica(int r) => r switch
+    {
+        139 or 140 => "Ø [mm]", 180 or 181 => "m²", 274 or 275 => "dias", >= 243 and <= 256 => "horas", >= 258 and <= 268 => "qtd",
+        132 => "m²", 111 or 112 => "horas", _ => "kg",
+    };
+
+    /// <summary>As colunas D/E/F da planilha que não são peso (medidas, modelos, listas): pequenas, junto da descrição.</summary>
+    private RenderFragment Extras(CalculoPlanilhaVentilador.Linha l) => __builder =>
+    {
+        if (EixoOuCubo(l.Numero)) return;
+        foreach (var col in new[] { 'D', 'E', 'F' })
         {
+            var a = col.ToString() + l.Numero;
             var lista = ListaDaCelula(a);
-            if (lista is not null)
+            var ehEntrada = Entrada(a) && (col != 'E' || lista is not null);
+            if (ehEntrada)
             {
-                <select class="cell pv-in" value="@C(a)" @onchange="e => Gravar(a, Txt(e))">
-                    <option value="">—</option>
-                    @foreach (var o in lista) { <option value="@o">@o</option> }
-                    @if (C(a).Length > 0 && !lista.Contains(C(a))) { <option value="@C(a)">@C(a)</option> }
-                </select>
+                var nome = NomesDasCelulas.GetValueOrDefault(a, col.ToString());
+                <label class="pv-extra">@nome
+                    @if (lista is not null)
+                    {
+                        <select class="cell pv-in" value="@C(a)" @onchange="e => Gravar(a, Txt(e))">
+                            <option value="">—</option>
+                            @foreach (var o in lista) { <option value="@o">@o</option> }
+                            @if (C(a).Length > 0 && !lista.Contains(C(a))) { <option value="@C(a)">@C(a)</option> }
+                        </select>
+                    }
+                    else { @Input(a, "pv-num") }
+                </label>
             }
-            else { @Input(a) }
-        }
-        else
-        {
-            var t = col switch { 'D' => l.D, 'E' => l.E, _ => l.F };
-            if (t.Length > 0) { <span class="pv-calc">@t</span> }
+            else if (!(col == 'E' && Entrada(a)))
+            {
+                var t = col switch { 'D' => l.D, 'E' => l.E, _ => l.F };
+                if (t.Length > 0) { <span class="pv-extra pv-calc">@(col == 'F' && l.Numero == 114 ? "peso da tabela: " + t + " kg" : col == 'E' && l.Numero is >= 278 and <= 280 ? t + " dias" : t)</span> }
+            }
         }
     };
 
     private RenderFragment QtdCelula(CalculoPlanilhaVentilador.Linha l) => __builder =>
     {
-        if (GsExtras.Contains(l.Numero))
-        {
-            var a = $"G{l.Numero}";
-            <select class="cell pv-in pv-g" value="@C(a)" @onchange="e => Gravar(a, Txt(e))">
-                <option value="0">0</option><option value="1">1</option><option value="ItemsQuantity">qtd (@F.Quantidade)</option>
-            </select>
-        }
-        else { @(l.G == 0 ? "0" : l.G.ToString("0.##", Br)) }
+        var a = "G" + l.Numero;
+        var digitada = P.Celulas.ContainsKey(a);
+        <input class="cell pv-in pv-g @(digitada ? "pv-digitado" : "")" type="number" min="0" step="any" value="@l.G.ToString("0.##", Inv)"
+               title="@(digitada ? "quantidade digitada (apague para voltar à da planilha)" : "quantidade da planilha — pode alterar")"
+               @onchange="e => Gravar(a, Txt(e))" />
     };
 
     private RenderFragment HCelula(CalculoPlanilhaVentilador.Linha l) => __builder =>
     {
-        if (l.Numero == 73) { @Input("H73", "pv-num") }
-        else { @(l.H is { } h ? h.ToString("#,##0.##", Br) : "-") }
+        var e = "E" + l.Numero;
+        if (!EixoOuCubo(l.Numero) && Entrada(e) && ListaDaCelula(e) is null)
+        {
+            <input class="cell pv-in pv-num" value="@C(e)" placeholder="@Dica(l.Numero)" @onchange="x => Gravar(e, Txt(x))" />
+            if (l.H is { } h && l.G > 0 && Math.Abs(h - (CalculoPlanilhaVentilador.Numero(C(e)) ?? 0)) > 0.005)
+            {
+                <div class="pv-porpeca" title="Como a planilha converte o peso da seleção (por peça)">→ @h.ToString("#,##0.##", Br)@(l.Tipo == "MO" ? " h" : " /peça")</div>
+            }
+        }
+        else if (l.Tipo == "MO" && l.Numero != 74)
+        {
+            var a = "H" + l.Numero;
+            var digitada = P.Celulas.ContainsKey(a);
+            <input class="cell pv-in pv-num @(digitada ? "pv-digitado" : "")" value="@(l.H is { } hh ? hh.ToString("0.##", Inv) : "")" placeholder="horas"
+                   title="@(digitada ? "horas digitadas (apague para voltar às da planilha)" : "horas da planilha — pode alterar")" @onchange="x => Gravar(a, Txt(x))" />
+        }
+        else { @(l.H is { } h2 ? h2.ToString("#,##0.##", Br) : "-") }
     };
 
     private RenderFragment MaterialCelula(CalculoPlanilhaVentilador.Linha l) => __builder =>

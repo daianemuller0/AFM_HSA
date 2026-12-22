@@ -2253,3 +2253,30 @@ tr.td-editando td { background: #f0f7ff; }
 .pv-resumo td, .pv-resumo th { font-size: 12px; }
 .pv-item { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 .pv-mat { width: 190px !important; }
+.pv-tabela { table-layout: auto; }
+.pv-parte { min-width: 180px; }
+.pv-desc { font-size: 12.5px; }
+.pv-sub { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin-top: 1px; }
+.pv-sub .pv-item { font-size: 10.5px; color: #94a3b8; }
+.pv-extra { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+.pv-extra select.pv-in { width: auto; max-width: 150px; }
+.pv-porpeca { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.pv-digitado { border-color: #f59e0b !important; background: #fffbeb !important; }
+.pv-in.pv-g { width: 58px; text-align: right; }
+.pv-in.pv-num { width: 70px; }
+.pv-mat { width: 160px !important; }
+.pv-tabela th, .pv-tabela td { padding-left: 4px; padding-right: 4px; }
+.pv-tabela-wrap { overflow-x: visible; }
+.pv-tabela { font-size: 12px; }
+.pv-tabela th { white-space: normal; line-height: 1.2; vertical-align: bottom; }
+.pv-tipo { display: block; font-size: 10px; color: #94a3b8; }
+.pv-mat { width: 140px !important; }
+.pv-in.pv-g { width: 48px; }
+.pv-in.pv-num { width: 60px; }
+.pv-parte { min-width: 150px; }
+.pv-tabela td.right { padding-left: 2px; }
+/* aba de ventilador (tabela larga da planilha): em telas menores o painel lateral vai para baixo e a tabela usa a largura toda */
+@media (max-width: 1600px) {
+    .prop-etapas:has(.pv-tabela) { grid-template-columns: minmax(0, 1fr); }
+    .prop-etapas:has(.pv-tabela) .prop-side { position: static; }
+}
