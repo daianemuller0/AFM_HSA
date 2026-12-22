@@ -2432,8 +2432,21 @@ else
 
     /// <summary>O pricing da proposta como está na tela (custos dos itens + tabela de custo).</summary>
     /// <summary>O pricing da proposta como está na tela; o IPI vem da NCM dos itens (compressor: 0%).</summary>
-    private CalculoPricing.Resultado PricingAtual(CustoDosItens c) =>
+    /// <summary>O pricing pela margem (ou preço) da proposta — a base do preço de cada item.</summary>
+    private CalculoPricing.Resultado PricingBase(CustoDosItens c) =>
         PricingDaProposta.Da(_o, c.Nacionais, c.Importados, PricingDaProposta.IpiDosItens(c.ComCusto.Select(x => (x.It, x.Unit))), c.Base);
+
+    /// <summary>
+    /// O pricing da proposta como ela sai: o da margem; com itens no preço meta
+    /// (abaixo do calculado), recalculado pelo total real — a margem baixa.
+    /// </summary>
+    private CalculoPricing.Resultado PricingAtual(CustoDosItens c)
+    {
+        var r0 = PricingBase(c);
+        var desconto = DescontoDaMeta(c, r0);
+        return desconto <= 0m ? r0
+            : PricingDaProposta.ComDesconto(_o, c.Nacionais, c.Importados, PricingDaProposta.IpiDosItens(c.ComCusto.Select(x => (x.It, x.Unit))), c.Base, r0, desconto);
+    }
 
 
 
@@ -3273,7 +3286,16 @@ else
                         <span>preço @(it.UnitPrice > 0 ? Venda(it.UnitPrice) : "—") un.</span>
                         <strong>total @Venda(it.TotalPrice)</strong>
                         @if (it.PrecoMeta > 0 && it.CustoTa > 0) { <span class="ta">TA @Cu(Math.Round(it.CustoTa, 2)) para chegar na meta</span> }
-                        else if (it.PrecoMeta > 0 && it.UnitPrice > it.PrecoMeta + 0.01m) { <span class="custo-indisp">acima da meta</span> }
+                        else if (it.PrecoNaMeta && it.PrecoMeta > 0 && it.PrecoMeta < PrecoCalculado(it))
+                        {
+                            <span class="na-meta" title="O preço do pricing seria @Venda(PrecoCalculado(it)) — a margem da proposta foi recalculada pelo total">✓ no preço meta (pricing daria @Venda(PrecoCalculado(it)))</span>
+                            <button class="btn-link" @onclick="() => UsarPrecoMeta(it, false)">voltar ao preço do pricing</button>
+                        }
+                        else if (it.PrecoMeta > 0 && it.UnitPrice > it.PrecoMeta + 0.01m)
+                        {
+                            <span class="custo-indisp">acima da meta</span>
+                            <button class="btn-primary btn-meta" title="O preço deste item fica na meta; os outros itens não mudam e a margem da proposta é recalculada" @onclick="() => UsarPrecoMeta(it, true)">usar preço meta</button>
+                        }
                     </div>
                 }
                 @if (r.UltimaVenda is decimal uv)

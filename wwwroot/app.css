@@ -2280,3 +2280,5 @@ tr.td-editando td { background: #f0f7ff; }
     .prop-etapas:has(.pv-tabela) { grid-template-columns: minmax(0, 1fr); }
     .prop-etapas:has(.pv-tabela) .prop-side { position: static; }
 }
+.it-composicao .na-meta { color: #047857; font-weight: 600; font-size: 12px; }
+.it-composicao .btn-meta { padding: 3px 10px; font-size: 12px; }

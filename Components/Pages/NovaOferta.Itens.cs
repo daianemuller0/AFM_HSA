@@ -140,7 +140,7 @@ public partial class NovaOferta
     {
         CalcularTa();
         var c = Custos;
-        var r = PricingAtual(c);
+        var r = PricingBase(c);
         var fator = r.CustoTotal > 0m && r.VendaLiquida > 0m ? PricingDaProposta.FatorNoNivel(r, PricingDaProposta.NivelPedido(_o)) : 0m;
         var fatorItens = FatorDosItens(c, r);
         var custos = c.ComCusto.ToDictionary(x => x.It, x => x.Unit);
@@ -150,6 +150,9 @@ public partial class NovaOferta
             var custo = custos.TryGetValue(it, out var u) ? u : 0m;
             // meio centavo arredonda para cima, como o ROUND do Excel (o pricing)
             it.UnitPrice = custo > 0m && fatorItens > 0m ? Math.Round(Cambio.ParaVenda(_o, custo * fatorItens), 2, MidpointRounding.AwayFromZero) : 0m;
+            _precoCalculado[it] = it.UnitPrice;
+            // "usar preço meta": o item fica na meta (só para baixo; acima, é o TA que leva até ela)
+            if (it.PrecoNaMeta && it.PrecoMeta > 0m && it.PrecoMeta < it.UnitPrice) it.UnitPrice = it.PrecoMeta;
             it.TotalPrice = it.Quantity * it.UnitPrice;
         }
         if (_itemDemais is not null && _items.Contains(_itemDemais))
@@ -176,7 +179,7 @@ public partial class NovaOferta
         for (var volta = 0; volta < 12; volta++)
         {
             var c = Custos;
-            var r = PricingAtual(c);
+            var r = PricingBase(c);
             var fator = FatorDosItens(c, r);
             if (fator <= 0m) return;
             var mudou = false;
@@ -213,9 +216,42 @@ public partial class NovaOferta
         return fator * r.CustoTotal / c.Total;
     }
 
+    /// <summary>O preço que o pricing daria ao item (antes de "usar preço meta").</summary>
+    private readonly Dictionary<CommercialOfferItem, decimal> _precoCalculado = new(ReferenceEqualityComparer.Instance as IEqualityComparer<CommercialOfferItem> ?? EqualityComparer<CommercialOfferItem>.Default);
+
+    private decimal PrecoCalculado(CommercialOfferItem it) => _precoCalculado.TryGetValue(it, out var p) ? p : it.UnitPrice;
+
+    /// <summary>
+    /// Quanto o total cai com os itens no preço meta (na moeda do custo, no nível pedido):
+    /// (preço do pricing − meta) × quantidade de cada um.
+    /// </summary>
+    private decimal DescontoDaMeta(CustoDosItens c, CalculoPricing.Resultado r0)
+    {
+        if (!_items.Any(i => i.PrecoNaMeta && i.PrecoMeta > 0m)) return 0m;
+        var fator = FatorDosItens(c, r0);
+        if (fator <= 0m) return 0m;
+        var custos = c.ComCusto.ToDictionary(x => x.It, x => x.Unit);
+        var desconto = 0m;
+        foreach (var it in _items.Where(i => i.PrecoNaMeta && i.PrecoMeta > 0m && i != _itemDemais))
+        {
+            if (!custos.TryGetValue(it, out var custo) || custo <= 0m) continue;
+            var calc = Math.Round(Cambio.ParaVenda(_o, custo * fator), 2, MidpointRounding.AwayFromZero);
+            if (it.PrecoMeta < calc) desconto += Cambio.ParaCusto(_o, (calc - it.PrecoMeta) * it.Quantity);
+        }
+        return desconto;
+    }
+
+    private void UsarPrecoMeta(CommercialOfferItem it, bool usar)
+    {
+        it.PrecoNaMeta = usar;
+        if (usar) { it.TaManual = false; it.CustoTa = 0m; }
+        AtualizarPrecos();
+    }
+
     private void MudarMeta(CommercialOfferItem it, ChangeEventArgs e)
     {
         it.PrecoMeta = Numero(e) is decimal v && v > 0m ? Math.Round(v, 2) : 0m;
+        if (it.PrecoMeta <= 0m) it.PrecoNaMeta = false;
         if (it.PrecoMeta > 0m) it.TaManual = false;           // com meta, o TA volta a ser calculado
         else if (!it.TaManual) it.CustoTa = 0m;
     }

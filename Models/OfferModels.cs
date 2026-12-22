@@ -317,6 +317,12 @@ public class CommercialOfferItem
     public string InstalledBaseId { get; set; } = "";
     /// <summary>A planta da base (ClientUnit.Id) do item, numa proposta com várias plantas; vazio = a principal.</summary>
     public string PlantaUnitId { get; set; } = "";
+    /// <summary>
+    /// "Usar preço meta": o preço do item fica na meta (menor que o do pricing) e a
+    /// margem da proposta é recalculada pelo total — os outros itens não mudam.
+    /// Só vale quando a meta está abaixo do preço calculado (acima, continua o TA).
+    /// </summary>
+    public bool PrecoNaMeta { get; set; }
     public string PartNumber { get; set; } = "";
     public bool Nacionalizado { get; set; }
     /// <summary>Custo de referência (Valor BR da lista de Nacionalização); null = não disponível.</summary>

@@ -279,6 +279,23 @@ public static class PricingDaProposta
     public static NivelDeImposto NivelEfetivo(CalculoPricing.Resultado r, string? codigo) =>
         ValorNoNivel(r, codigo) is not null ? NivelDe(codigo) : Niveis[0];
 
+    /// <summary>
+    /// O pricing com o valor da proposta reduzido (itens com o preço na meta): a
+    /// mesma conta "a partir do preço", com o valor no nível pedido menos o desconto
+    /// (na moeda do custo) — a margem sai recalculada pelo total.
+    /// </summary>
+    public static CalculoPricing.Resultado ComDesconto(CommercialOffer o, decimal itensComprados, decimal itensImportados,
+        decimal? aliquotaIpi, decimal? custoDosItens, CalculoPricing.Resultado r0, decimal desconto)
+    {
+        if (desconto <= 0m) return r0;
+        var e = EntradaDe(o, itensComprados, itensImportados, aliquotaIpi, custoDosItens);
+        var nivel = NivelEfetivo(r0, NivelPedido(o)).Codigo;
+        var v0 = ValorNoNivel(r0, nivel) ?? r0.ValorDaProposta;
+        var r = PeloPrecoNoNivel(e, Math.Max(0m, v0 - desconto), nivel);
+        foreach (var a in r0.Avisos.Where(a => !r.Avisos.Contains(a))) r.Avisos.Add(a);
+        return r;
+    }
+
     /// <summary>O fator custo → preço no nível de imposto escolhido.</summary>
     public static decimal FatorNoNivel(CalculoPricing.Resultado r, string? codigo) =>
         r.CustoTotal <= 0m ? 0m : (ValorNoNivel(r, codigo) ?? r.ValorDaProposta) / r.CustoTotal;
