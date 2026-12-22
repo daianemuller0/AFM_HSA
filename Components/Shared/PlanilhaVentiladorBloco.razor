@@ -1,0 +1,553 @@
+@* A aba de ventilador no formato da planilha REV.xlsm ("ITEM (1 Cent)"): seleção, escopo, as linhas de custo e o resumo. *@
+@using System.Globalization
+
+@{
+    var precos = PrecosDoVentilador.Atual();
+    var r = CalculoPlanilhaVentilador.Calcular(F, precos);
+    _precos = precos;
+}
+
+<div class="panel pv">
+    <div class="pv-topo">
+        <div class="vc-grupo" style="margin:0">Seleção do equipamento</div>
+        <small class="pv-fonte" title="De onde vêm os valores (R$/kg, hora, produtos comprados)">valores: @precos.Fonte</small>
+    </div>
+    <div class="pv-selecao">
+        @Sel("Família do equip.", F.Familia, Familias, v => F.Familia = v)
+        <label>Equipamento (modelo)
+            <input class="cell" list="dl-pv-modelos" value="@F.Equipamento" @onchange="e => Mudar(() => F.Equipamento = Txt(e))" />
+        </label>
+        <label>Quantidade
+            <input class="cell num" type="number" min="1" value="@F.Quantidade" @onchange="e => Mudar(() => F.Quantidade = Math.Max(1, (int)(CalculoPlanilhaVentilador.Numero(Txt(e)) ?? 1)))" />
+        </label>
+        @Sel("Arranjo", CalculoPlanilhaVentilador.ArranjoDe(F.Arranjo), Arranjos, v => F.Arranjo = v)
+        @Sel("Aplicação", F.Aplicacao, Aplicacoes, v => F.Aplicacao = v)
+        @Sel("Tipo de fluido", CalculoPlanilhaVentilador.FluidoDe(F.TipoFluido), Fluidos, v => F.TipoFluido = v)
+        @Sel("Entrada", CalculoPlanilhaVentilador.EntradaDe(F.Entrada), Entradas, v => F.Entrada = v)
+        @Sel("Caixa de entrada", CalculoPlanilhaVentilador.CaixaDe(F.CaixaEntrada), Caixas, v => F.CaixaEntrada = v)
+        <label>Tipo das pás <input class="cell" value="@TipoDasPas" readonly title="Vem do modelo (tabela da planilha)" /></label>
+        @Sel("Acionamento", CalculoPlanilhaVentilador.AcionamentoDe(F.Acionamento), Acionamentos, v => F.Acionamento = v)
+        @Txt("Referência usada", F.ReferenciaUsada, v => F.ReferenciaUsada = v)
+        @Txt("Ø do rotor [mm]", F.DiametroRotor, v => F.DiametroRotor = v)
+        @Txt("Temp. projeto [ºC]", F.TempProjeto, v => F.TempProjeto = v)
+        @Txt("Pressão projeto [mmca]", F.PressaoProjeto, v => F.PressaoProjeto = v)
+        @Txt("Motor: potência [kW]", F.MotorPotencia, v => F.MotorPotencia = v)
+        @Txt("Motor: rotação [rpm]", F.MotorRotacao, v => F.MotorRotacao = v)
+    </div>
+    <datalist id="dl-pv-modelos">@foreach (var m in Modelos) { <option value="@m" /> }</datalist>
+</div>
+
+<div class="panel pv">
+    <div class="vc-grupo">Escopo de fornecimento</div>
+    <div class="pv-escopo">
+        <div>
+            @foreach (var (a, rotulo, opcoes) in EscopoEsq) { @EscopoLinha(a, rotulo, opcoes) }
+        </div>
+        <div>
+            @foreach (var (a, rotulo, opcoes) in EscopoDir) { @EscopoLinha(a, rotulo, opcoes) }
+        </div>
+    </div>
+</div>
+
+@if (r.Avisos.Count > 0)
+{
+    <div class="alert-warn" style="margin-bottom:10px">@foreach (var av in r.Avisos) { <div>⚠ @av</div> }</div>
+}
+
+<div class="panel pv pv-tabela-wrap">
+    <div class="pv-topo">
+        <div class="vc-grupo" style="margin:0">Custos (como na planilha)</div>
+        <label class="chk-inline"><input type="checkbox" checked="@_soEmUso" @onchange="e => _soEmUso = e.Value is true" /> só as linhas em uso</label>
+    </div>
+    <table class="pv-tabela">
+        <thead>
+            <tr>
+                <th>Item</th><th>Parte, Peça e/ou Serviço</th><th class="pv-aux">D</th><th class="pv-aux">E</th><th class="pv-aux">F</th>
+                <th class="right">Qtd [un.]</th><th class="right">Peso [kg] / [m²] / [HH]</th><th>Material</th><th class="right">Valor [R$]</th>
+                <th class="right">Custo / peça [R$]</th><th class="right">Custo total [R$]</th><th>Tipo</th><th class="right" title="Coluna P: valor especial (substitui o da tabela)">Especial</th>
+            </tr>
+        </thead>
+        @foreach (var bloco in r.Linhas.GroupBy(l => l.Bloco))
+        {
+            var totBloco = bloco.Sum(l => l.M);
+            <tbody>
+                <tr class="pv-bloco"><td colspan="10">@bloco.Key</td><td class="right">@Rs(totBloco)</td><td colspan="2"></td></tr>
+                @foreach (var l in bloco)
+                {
+                    if (_soEmUso && l.G == 0 && l.M == 0) continue;
+                    <tr class="@(l.G > 0 ? "pv-uso" : "pv-fora")" title="@l.Como">
+                        <td class="pv-item">@l.Item</td>
+                        <td>@(TemDetalhe(l.Numero) ? l.Descricao.Replace(" [+]", "") : l.Descricao) @Mais(l.Numero)</td>
+                        <td class="pv-aux">@(Celula(l, 'D'))</td>
+                        <td class="pv-aux">@(Celula(l, 'E'))</td>
+                        <td class="pv-aux">@(Celula(l, 'F'))</td>
+                        <td class="right">@QtdCelula(l)</td>
+                        <td class="right">@HCelula(l)</td>
+                        <td>@MaterialCelula(l)</td>
+                        <td class="right">@KCelula(l)</td>
+                        <td class="right">@(l.L == 0 ? "" : Rs(l.L))</td>
+                        <td class="right"><strong>@(l.M == 0 ? "" : Rs(l.M))</strong></td>
+                        <td>@l.Tipo</td>
+                        <td class="right">@PCelula(l)</td>
+                    </tr>
+                    @if (_aberto == l.Numero) { <tr class="pv-detalhe"><td colspan="13">@Detalhe(l.Numero, r)</td></tr> }
+                }
+            </tbody>
+        }
+        <tfoot>
+            <tr class="pv-total"><td colspan="10">Total</td><td class="right">@Rs(r.Total)</td><td colspan="2"></td></tr>
+            @if (F.Quantidade > 1) { <tr class="pv-total"><td colspan="10">Por ventilador</td><td class="right">@Rs(r.PorVentilador)</td><td colspan="2"></td></tr> }
+        </tfoot>
+    </table>
+</div>
+
+<div class="panel pv">
+    <div class="vc-grupo">Resumo - Tabela de Custo</div>
+    <table class="pv-tabela pv-resumo">
+        <thead><tr><th>Descrição</th><th>Item</th><th>Tipo</th><th class="right">Custo / vent.</th><th class="right">Peso unitário</th><th class="right">Custo total</th></tr></thead>
+        <tbody>
+            @foreach (var x in r.Resumo)
+            {
+                <tr class="@(x.Total == 0 ? "pv-fora" : "")"><td>@x.Descricao</td><td>@x.Item</td><td>@(x.Tipo == "*" ? "" : x.Tipo)</td>
+                    <td class="right">@Rs(x.PorVentilador)</td><td class="right">@(x.PesoUnitario == 0 ? "" : x.PesoUnitario.ToString("#,##0.0", Br))</td><td class="right">@Rs(x.Total)</td></tr>
+            }
+        </tbody>
+        <tfoot>
+            <tr class="pv-total"><td colspan="4">Peso MP [kg] @r.PesoMp.ToString("#,##0.0", Br)</td><td></td><td class="right">@Rs(r.Resumo.Sum(x => x.Total))
+                @Confere(r)</td></tr>
+        </tfoot>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public FichaVentilador F { get; set; } = default!;
+    [Parameter] public EventCallback Mudou { get; set; }
+
+    private static readonly CultureInfo Br = new("pt-BR"), Inv = CultureInfo.InvariantCulture;
+    private PrecosDaPlanilha? _precos;
+    private bool _soEmUso;
+    private int? _aberto;
+
+    private PlanilhaVentilador P => F.Planilha ??= new();
+
+    private static string Rs(double v) => v.ToString("#,##0.00", Br);
+    private static string Confere(CalculoPlanilhaVentilador.Resultado r) => Math.Abs(r.Resumo.Sum(x => x.Total) - r.Total) < 0.1 ? " ✓" : " ⚠ não fecha com o total";
+    private static string Txt(ChangeEventArgs e) => (e.Value?.ToString() ?? "").Trim();
+    private static string Marcou(ChangeEventArgs e) => e.Value is bool b && b ? "X" : "";
+
+    private string C(string a) => CalculoPlanilhaVentilador.Celula(F, a);
+
+    private async Task Mudar(Action a) { a(); await Mudou.InvokeAsync(); }
+
+    private async Task Gravar(string a, string v)
+    {
+        var padrao = TabelasDaPlanilhaVentilador.Padroes.GetValueOrDefault(a, "");
+        if (v == padrao) P.Celulas.Remove(a); else P.Celulas[a] = v;
+        await Mudou.InvokeAsync();
+    }
+
+    // ---------------- seleção ----------------
+
+    private static readonly string[] Familias = { "Howden", "Solyvent", "Buffalo", "Estabilizado", "Compressores", "Outros", "BF", "TF", "RF", "AF", "LF", "MF" };
+    private static readonly string[] Arranjos = { "Arranjo 1", "Arranjo 3", "Arranjo 4", "Arranjo 7", "Arranjo 8" };
+    private static readonly string[] Aplicacoes = { "PAF", "FDF", "IDF", "CAF", "WRF", "HEF", "DNCG", "VENT GAS", "SINTER", "CONVERTER", "VTI", "VTF" };
+    private static readonly string[] Fluidos = { "Gás sem particulado", "Gás com particulado" };
+    private static readonly string[] Entradas = { "Simples", "Duplo" };
+    private static readonly string[] Caixas = { "Com caixa", "Sem Caixa" };
+    private static readonly string[] Acionamentos = { "Direto", "Indireto" };
+
+    private IEnumerable<string> Modelos => TabelasDaPlanilhaVentilador.Rotores
+        .Where(x => F.Familia.Trim().Length == 0 || string.Equals(x.Familia, F.Familia.Trim(), StringComparison.OrdinalIgnoreCase))
+        .Select(x => x.Modelo).Distinct().OrderBy(x => x);
+
+    private string TipoDasPas
+    {
+        get
+        {
+            var m = TabelasDaPlanilhaVentilador.Rotores.FirstOrDefault(x => string.Equals(x.Modelo, F.Equipamento.Trim(), StringComparison.OrdinalIgnoreCase));
+            return m is null ? "—" : $"{m.Palhetas} palhetas · cone {m.Cone}";
+        }
+    }
+
+    private RenderFragment Sel(string rotulo, string valor, string[] opcoes, Action<string> gravar) => __builder =>
+    {
+        <label>@rotulo
+            <select class="cell" value="@valor" @onchange="e => Mudar(() => gravar(Txt(e)))">
+                <option value="">—</option>
+                @foreach (var o in opcoes) { <option value="@o">@o</option> }
+                @if (valor.Length > 0 && !opcoes.Contains(valor)) { <option value="@valor">@valor</option> }
+            </select>
+        </label>
+    };
+
+    private RenderFragment Txt(string rotulo, string valor, Action<string> gravar) => __builder =>
+    {
+        <label>@rotulo <input class="cell" value="@valor" @onchange="e => Mudar(() => gravar(Txt(e)))" /></label>
+    };
+
+    // ---------------- escopo ----------------
+
+    private static readonly string[] ExIn = { "Excluso", "Incluso" };
+
+    private static readonly (string A, string Rotulo, string[] Opcoes)[] EscopoEsq =
+    {
+        ("G23", "Rotor", ExIn), ("G24", "Chapa de desgaste", new[] { "Excluso", "Soldada", "Parafusada" }), ("G25", "Revestimento", ExIn),
+        ("G26", "Eixo", EixoCubo.OpcoesEixo), ("G27", "Cubo", EixoCubo.OpcoesCubo), ("G28", "Cavalete transporte do rotor", ExIn),
+        ("G29", "Carcaça", new[] { "Excluso", "Sem chapa desgaste", "Com chapa desgaste", "Gás Tight" }), ("I29", "Anti Spark?", new[] { "Não", "Sim" }),
+        ("G30", "Cone Aspirante", new[] { "Excluso", "Incluso", "Revestimento ArcSpray" }),
+        ("G31", "Revestimento termo/acústico", new[] { "Excluso", "Somente grapas", "Revestimento completo", "Somente Projeto" }),
+        ("G32", "Pintura", ExIn), ("G33", "Base mancais e motor", new[] { "Excluso", "Cavalete metalico", "Base comum mancais e motor", "Pedestais indenpendentes mancais e motor" }),
+        ("G34", "Base única", ExIn), ("G35", "Chumbadores", ExIn), ("G36", "Tela de proteção na entrada", ExIn),
+        ("G37", "Acoplamento", new[] { "Excluso", "Incluso", "Especial" }), ("G38", "Proteção acoplamento", ExIn),
+        ("G39", "Selagem", new[] { "Excluso", "Klingersil", "Gás Barreira", "1 Anel de grafite", "Especial" }), ("G40", "Amortecedores de vibração", ExIn),
+        ("G41", "Hélice de dissipação", ExIn),
+        ("G42", "Flexível entrada", new[] { "Excluso", "Circular", "Retangular", "Comprado" }), ("G43", "Flexível saída", new[] { "Excluso", "Circular", "Retangular", "Comprado" }),
+        ("G44", "Contra flanges entrada", ExIn), ("G45", "Contra flanges saída", ExIn),
+        ("G46", "Transição entrada", new[] { "Excluso", "Circular/Circular", "Circular/Retangular", "Retangular/Retangular" }),
+        ("G47", "Transição saída", new[] { "Excluso", "Circular/Circular", "Circular/Retangular", "Retangular/Retangular" }),
+        ("G48", "Registro entrada", new[] { "Excluso", "Radial", "Veneziana" }), ("G49", "Registro saída", new[] { "Excluso", "Radial", "Veneziana" }),
+        ("G50", "Difusor / pelicano", new[] { "Excluso", "Difusor", "Pelicano" }),
+        ("G51", "Atuador eletromecânico", new[] { "Excluso", "4-20mA", "ON/OFF", "Profibus", "Cotado" }),
+        ("G52", "Atuador pneumático", new[] { "Excluso", "4-20mA", "ON/OFF", "Profbus" }), ("G53", "Mancal monobloco", ExIn),
+        ("G54", "Mancal", new[] { "Excluso", "Graxa (SNH)", "Óleo (SOFN)", "Casquilho", "Cotado" }), ("G55", "Placa de identificação", ExIn),
+    };
+
+    private static readonly (string A, string Rotulo, string[] Opcoes)[] EscopoDir =
+    {
+        ("L23", "Desenhos engenharia", ExIn), ("L24", "Engenharia elétrica", ExIn), ("L25", "Assessoria técnica", ExIn),
+        ("L26", "Sensor de velocidade", new[] { "Excluso", "1 por rolamento", "2 por rolamento" }),
+        ("L27", "Sensor de temperatura", new[] { "Excluso", "1 por rolamento", "2 por rolamento", "3 por rolamento" }),
+        ("L28", "Sensor de vibração", new[] { "Excluso", "1 por rolamento", "2 por rolamento", "3 por rolamento" }),
+        ("L29", "Motor elétrico", ExIn), ("L30", "Sensor motor", new[] { "Excluso", "Vibração (1 por rol.)" }), ("L31", "Inversor de frequência", ExIn),
+        ("L32", "Partidor", ExIn), ("L33", "Painel elétrico", ExIn), ("L34", "Silenciador", new[] { "Excluso", "Projeto AMR", "Cotado" }),
+        ("L35", "Suporte silenciador", ExIn), ("L36", "Polias", new[] { "Excluso", "Polias", "Polias e correias com proteção" }),
+        ("L37", "Unidade lubrificação forçada", ExIn), ("L38", "Freio de manutenção", ExIn), ("L39", "Teste performance", ExIn),
+        ("L40", "Ensaios (LP / PM / US / Outros)", ExIn), ("L41", "Ensaios (ABENDI / ABRACO)", ExIn),
+        ("L42", "Inspeção (Pintura / Dimensional / Visual / Outros)", ExIn), ("L43", "Frete", ExIn), ("L44", "Exportação", new[] { "Não", "Sim" }),
+    };
+
+    private string ValorDoEscopo(string a) => a switch
+    {
+        "G26" => F.EixoCubo.EscopoEixo,
+        "G27" => F.EixoCubo.EscopoCubo,
+        "G41" when !(P.Celulas.TryGetValue("G41", out var v) && v.Length > 0) =>
+            CalculoPlanilhaVentilador.HeliceAuto(F.Arranjo, CalculoPlanilhaVentilador.Numero(F.TempProjeto) ?? 0),
+        _ => C(a),
+    };
+
+    private async Task MudarEscopo(string a, string v)
+    {
+        if (a == "G26") { F.EixoCubo.EscopoEixo = v; await Mudou.InvokeAsync(); return; }
+        if (a == "G27") { F.EixoCubo.EscopoCubo = v; await Mudou.InvokeAsync(); return; }
+        await Gravar(a, v);
+    }
+
+    private RenderFragment EscopoLinha(string a, string rotulo, string[] opcoes) => __builder =>
+    {
+        var v = ValorDoEscopo(a);
+        var ligado = !(v is "Excluso" or "Não" or "");
+        <label class="pv-esc @(ligado ? "on" : "")">
+            <span>@rotulo@(a == "G41" ? " (pela temperatura)" : "")</span>
+            <select class="cell" value="@v" @onchange="e => MudarEscopo(a, Txt(e))">
+                @foreach (var o in opcoes) { <option value="@o">@o</option> }
+                @if (v.Length > 0 && !opcoes.Contains(v)) { <option value="@v">@v</option> }
+            </select>
+        </label>
+    };
+
+    // ---------------- células da tabela ----------------
+
+    private static bool EixoOuCubo(int r) => r is >= 74 and <= 89;
+
+    /// <summary>As colunas digitáveis da linha (como as células de entrada da planilha).</summary>
+    private static readonly HashSet<string> EntradasExtras = new()
+    {
+        "E63", "E64", "E65", "E66", "E67", "E68", "E69", "E70", "E103", "E104", "E105", "E106", "E108", "E109", "E111", "E112",
+        "E115", "E116", "E118", "E119", "E120", "E121", "E122", "E128", "E129", "E130", "E134", "E135", "E136", "E139", "E140",
+        "E149", "E152", "E158", "E159", "E161", "E162", "E163", "E164", "E165", "E166", "E167", "E168", "E169", "E170", "E176", "E178",
+        "E180", "E181", "E185", "E189", "E190", "E210", "E211", "E212", "E214", "E215", "E243", "E244", "E245", "E246", "E247",
+        "E249", "E250", "E251", "E252", "E253", "E254", "E255", "E256", "E281", "E282", "E283", "E288", "E289", "E290", "E291", "E292",
+        "E298", "E299", "D141", "F141", "D142", "F142", "E101", "E102", "E107", "E132", "E274", "E275", "E258", "E259", "E260",
+        "E261", "E262", "E263", "E264", "E265", "E266", "E267", "E268", "E196", "E203", "D183", "F183", "D192", "F192",
+        "D114", "E114", "D155", "E155", "D156", "E156", "D86",
+    };
+
+    private static readonly int[] GsExtras = { 90, 91, 92, 93, 94, 95, 119, 120, 121, 122, 165, 166, 167, 168, 169, 170, 243, 245, 247, 258, 259, 260, 261, 262, 263, 265, 266, 267, 268, 281, 282, 283, 288, 289, 290, 291, 292, 298, 299 };
+
+    private bool Entrada(string a) => EntradasExtras.Contains(a);
+
+    private RenderFragment Input(string a, string largura = "") => __builder =>
+    {
+        <input class="cell pv-in @largura" value="@C(a)" @onchange="e => Gravar(a, Txt(e))" />
+    };
+
+    private RenderFragment Celula(CalculoPlanilhaVentilador.Linha l, char col) => __builder =>
+    {
+        var a = $"{col}{l.Numero}";
+        if (!EixoOuCubo(l.Numero) && Entrada(a))
+        {
+            var lista = ListaDaCelula(a);
+            if (lista is not null)
+            {
+                <select class="cell pv-in" value="@C(a)" @onchange="e => Gravar(a, Txt(e))">
+                    <option value="">—</option>
+                    @foreach (var o in lista) { <option value="@o">@o</option> }
+                    @if (C(a).Length > 0 && !lista.Contains(C(a))) { <option value="@C(a)">@C(a)</option> }
+                </select>
+            }
+            else { @Input(a) }
+        }
+        else
+        {
+            var t = col switch { 'D' => l.D, 'E' => l.E, _ => l.F };
+            if (t.Length > 0) { <span class="pv-calc">@t</span> }
+        }
+    };
+
+    private RenderFragment QtdCelula(CalculoPlanilhaVentilador.Linha l) => __builder =>
+    {
+        if (GsExtras.Contains(l.Numero))
+        {
+            var a = $"G{l.Numero}";
+            <select class="cell pv-in pv-g" value="@C(a)" @onchange="e => Gravar(a, Txt(e))">
+                <option value="0">0</option><option value="1">1</option><option value="ItemsQuantity">qtd (@F.Quantidade)</option>
+            </select>
+        }
+        else { @(l.G == 0 ? "0" : l.G.ToString("0.##", Br)) }
+    };
+
+    private RenderFragment HCelula(CalculoPlanilhaVentilador.Linha l) => __builder =>
+    {
+        if (l.Numero == 73) { @Input("H73", "pv-num") }
+        else { @(l.H is { } h ? h.ToString("#,##0.##", Br) : "-") }
+    };
+
+    private RenderFragment MaterialCelula(CalculoPlanilhaVentilador.Linha l) => __builder =>
+    {
+        var a = $"I{l.Numero}";
+        var lista = EixoOuCubo(l.Numero) ? null : ListaDeMaterial(l.Numero);
+        if (lista is not null)
+        {
+            <select class="cell pv-in pv-mat" value="@C(a)" title="@C(a)" @onchange="e => Gravar(a, Txt(e))">
+                @foreach (var o in lista) { <option value="@o">@o</option> }
+                @if (C(a).Length > 0 && !lista.Contains(C(a))) { <option value="@C(a)">@C(a)</option> }
+            </select>
+        }
+        else if (l.Tipo == "MO" && !EixoOuCubo(l.Numero))
+        {
+            var j = $"J{l.Numero}";
+            <select class="cell pv-in" value="@(C(j).Length > 0 ? C(j) : "Fábrica")" @onchange="e => Gravar(j, Txt(e))">
+                @foreach (var o in Recursos) { <option value="@o">@o</option> }
+            </select>
+        }
+        else { <span class="pv-calc" title="@l.Material">@l.Material@(l.Recurso.Length > 0 && l.Tipo != "MO" ? $" · {l.Recurso}" : "")</span> }
+    };
+
+    private RenderFragment KCelula(CalculoPlanilhaVentilador.Linha l) => __builder =>
+    {
+        var a = $"K{l.Numero}";
+        if (!EixoOuCubo(l.Numero) && l.Tipo == "PC" && TabelasDaPlanilhaVentilador.Padroes.ContainsKey(a)) { @Input(a, "pv-num") }
+        else if (l.KTexto.Length > 0 && l.K is null) { <span class="pv-aviso">@l.KTexto</span> }
+        else { @(l.K is { } k ? k.ToString("#,##0.00", Br) : "-") }
+    };
+
+    private RenderFragment PCelula(CalculoPlanilhaVentilador.Linha l) => __builder =>
+    {
+        if (!EixoOuCubo(l.Numero) && l.Tipo is "MP" or "MP+MO" && !(l.Numero is 136)) { @Input($"P{l.Numero}", "pv-num") }
+    };
+
+    private RenderFragment Mais(int r) => __builder =>
+    {
+        if (TemDetalhe(r))
+        {
+            <button class="btn-link pv-mais" @onclick="() => _aberto = _aberto == r ? null : r">@(_aberto == r ? "[−]" : "[+]")</button>
+        }
+    };
+
+    private static bool TemDetalhe(int r) => r is 62 or 73 or 117 or 128 or 129 or 130 or 148 or 150 or 151 or 153 or 160 or 177 or 186 or 244;
+
+    // ---------------- listas ----------------
+
+    private List<string> Recursos => _precos?.Distintos('B', x => x.Id == "MO_Howden") is { Count: > 0 } l ? l : new() { "Fábrica", "Engenharia", "Serviços Especialistas (AT)" };
+
+    private List<string>? ListaDeMaterial(int r)
+    {
+        if (_precos is null) return null;
+        List<string> Com(params string[] primeiros) => primeiros.Concat(Lista(r)).Distinct().ToList();
+        return r switch
+        {
+            >= 62 and <= 66 => Com("-"),
+            >= 67 and <= 70 or 103 or 104 => Com("-"),
+            90 or 91 or 94 or 120 => Com("-"),
+            101 or 102 or (>= 105 and <= 109) or (>= 114 and <= 118) or 121 or (>= 132 and <= 136) or (>= 139 and <= 168) => Com("-"),
+            128 or 129 or 130 => Com("-"),
+            177 => Com("-"),
+            187 or 188 => Com("-"),
+            198 => Com(),
+            192 => Com(),
+            _ => null,
+        };
+    }
+
+    private List<string> Lista(int r) => _precos is not { } p ? new() : r switch
+    {
+        >= 62 and <= 66 => p.Ids(x => PrecosDaPlanilha.Cond(x, 1).Equals("CHAPA", StringComparison.OrdinalIgnoreCase)),
+        >= 67 and <= 70 or 103 or 104 => p.Ids(x => PrecosDaPlanilha.Cond(x, 1).Equals("CHAPA DESGASTE", StringComparison.OrdinalIgnoreCase)),
+        90 or 91 or 94 or 120 => p.Ids(x => PrecosDaPlanilha.Cond(x, 0).Equals("MP", StringComparison.OrdinalIgnoreCase)),
+        128 or 129 or 130 => p.Ids(x => PrecosDaPlanilha.Cond(x, 3).Equals("CHUMBADOR", StringComparison.OrdinalIgnoreCase)).Select(s => s.ToUpperInvariant()).ToList(),
+        177 => p.Distintos('B', x => x.Id == "ACOPLAMENTO").Select(s => s.ToUpperInvariant()).Distinct().OrderBy(s => s).ToList(),
+        187 or 188 => p.Ids(x => x.Id.Contains("TJF0", StringComparison.OrdinalIgnoreCase)),
+        198 => p.Onde(('A', "MONOBLOCO")).Where(x => x.Pc is not null and not 0 && Dentro(x, CalculoPlanilhaVentilador.Numero(C("E196")) ?? 0)).Select(x => PrecosDaPlanilha.Cond(x, 0)).Distinct().ToList(),
+        192 => p.Distintos('F', x => PrecosDaPlanilha.Cond(x, 2) == C("G51") && PrecosDaPlanilha.Cond(x, 0) == C("D192") && PrecosDaPlanilha.Cond(x, 1) == C("F192")),
+        _ => p.Ids(x => PrecosDaPlanilha.Cond(x, 1).Equals("MP+MO", StringComparison.OrdinalIgnoreCase)),
+    };
+
+    private static bool Dentro(TabelaDeCustos.Linha l, double d) =>
+        (PrecosDaPlanilha.Valor(l, 'E') ?? double.MinValue) <= d && d <= (PrecosDaPlanilha.Valor(l, 'F') ?? double.MaxValue);
+
+    private List<string>? ListaDaCelula(string a)
+    {
+        if (_precos is not { } p) return null;
+        return a switch
+        {
+            "D114" => p.Distintos('F', x => x.Id == "cavalete_Arr8"),
+            "E114" => p.Distintos('E', x => x.Id == "cavalete_Arr8"),
+            "D155" or "D156" => new() { "RRM", "RRB" },
+            "E155" or "E156" => TabelasDaPlanilhaVentilador.RegistrosRadiais.Where(x => x.Modelo == C("D" + a[1..])).Select(x => x.Diametro.ToString(Inv)).Prepend("-").ToList(),
+            "D183" => p.Distintos('D', x => x.Id == "SELO").OrderBy(s => CalculoPlanilhaVentilador.Numero(s) ?? 0).ToList(),
+            "F183" => new() { "AISI 304L", "AISI 316L" },
+            "D192" => p.Distintos('B', x => PrecosDaPlanilha.Cond(x, 2) == C("G51")),
+            "F192" => p.Distintos('C', x => PrecosDaPlanilha.Cond(x, 2) == C("G51") && PrecosDaPlanilha.Cond(x, 0) == C("D192")),
+            "E196" => p.Distintos('C', x => x.Id == "ROLAMENTO" && x.Pc is not null and not 0),
+            "E203" => p.Distintos('E', x => x.Id == (C("G54") == "Óleo (SOFN)" ? "SOFN" : "SNH")).OrderBy(s => CalculoPlanilhaVentilador.Numero(s) ?? 0).ToList(),
+            "D86" => new() { "Sim", "Não" },
+            _ => null,
+        };
+    }
+
+    // ---------------- os blocos [+] ----------------
+
+    private RenderFragment Detalhe(int r, CalculoPlanilhaVentilador.Resultado res) => __builder =>
+    {
+        <div class="pv-det">
+            @if (r == 62)
+            {
+                    <strong>Anel de entrada (rotor Howden, tabela de modelos da planilha)</strong>
+                    <div class="pv-det-grade">
+                        @foreach (var k in ChavesDoAnel)
+                        { <span>@k: <b>@res.Auxiliares.GetValueOrDefault(k, "—")</b></span> }
+                    </div>
+                    <small>Vem do modelo (Equipamento) e do Ø do rotor. Só a família Howden calcula o anel.</small>
+            }
+            else if (r == 73)
+            {
+                    <strong>Horas de manufatura do rotor</strong>
+                    <small>Digite as horas na coluna Peso/HH (a planilha abre a tabela de MO da fábrica neste link). A redução do cubo não soldado vem da linha seguinte.</small>
+            }
+            else if (r == 117)
+            {
+                    <strong>Base para motor</strong>
+                    <div class="pv-det-grade">
+                        <label>Frame do motor
+                            <select class="cell" value='@C("C1021")' @onchange='e => Gravar("C1021", Txt(e))'>
+                                @foreach (var fr in TabelasDaPlanilhaVentilador.FramesMotor) { <option value="@fr.Frame">@fr.Frame</option> }
+                            </select>
+                        </label>
+                        <label>Sobrescrever lateral @Input("D1020", "pv-num")</label>
+                        <label>Sobrescrever traseira @Input("E1020", "pv-num")</label>
+                        <label>Sobrescrever larg. pé @Input("F1020", "pv-num")</label>
+                    </div>
+            }
+            else if (r == 128 || r == 129 || r == 130)
+            {
+                    <strong>Chumbadores</strong>
+                    <div class="pv-det-grade">
+                        @foreach (var (rr, cel, nome) in Chumbadores)
+                        {
+                            <label>Custo MP+MO do chumbador @nome
+                                <select class="cell" value="@C(cel)" @onchange="e => Gravar(cel, Txt(e))">
+                                    @foreach (var o in Lista(101)) { <option value="@o">@o</option> }
+                                </select>
+                            </label>
+                        }
+                    </div>
+                    <small>O chumbador de cada linha é escolhido na coluna Material. Tipo PC: valor da tabela; tipo MP+MO: peso da tabela × R$/kg acima.</small>
+            }
+            else if (r == 148 || r == 151)
+            {
+                    @Transicao(r == 148 ? 794 : 848, "Circular/circular", CamposCC)
+            }
+            else if (r == 150 || r == 153)
+            {
+                    @Transicao(r == 150 ? 830 : 884, "Retangular/retangular", CamposRR)
+            }
+            else if (r == 160)
+            {
+                    <strong>Difusor / Pelicano</strong>
+                    <div class="pv-det-grade">
+                        <label>Exp. ratio @Input("C939", "pv-num")</label>
+                        <label>Ângulo [°] @Input("C940", "pv-num")</label>
+                        <label>Espessura chapa [pol] @Input("C944", "pv-num")</label>
+                        <label>Peso pelicano [kg] @Input("C945", "pv-num")</label>
+                    </div>
+                    <small>A boca de descarga vem das medidas do flexível retangular de saída (D142 × F142).</small>
+            }
+            else if (r == 177)
+            {
+                    <strong>Acoplamento</strong>
+                    <div class="pv-det-grade">
+                        <span>Torque: <b>@res.Auxiliares.GetValueOrDefault("Acoplamento: torque [N.m]", "—") N.m</b></span>
+                        <label>Fator de serviço @Input("C769", "pv-num")</label>
+                        <label>Ø motor [mm] @Input("C771", "pv-num")</label>
+                        <span>Modelo escolhido: <b>@(P.Celulas.GetValueOrDefault("J177", "—"))</b></span>
+                    </div>
+                    <small>O menor modelo da marca que aguenta o torque (potência e rotação do motor) e os diâmetros.</small>
+            }
+            else if (r == 186)
+            {
+                    <strong>Hélice de dissipação</strong>
+                    <div class="pv-det-grade">
+                        <label>Diâmetro
+                            <select class="cell" value='@C("C789")' @onchange='e => Gravar("C789", Txt(e))'>
+                                @foreach (var o in Helices) { <option value="@o">@o</option> }
+                            </select>
+                        </label>
+                    </div>
+            }
+            else if (r == 244)
+            {
+                    <strong>Horas de engenharia (tabela da planilha)</strong>
+                    <div class="pv-horas">
+                        @foreach (var (lin, nome, _) in TabelasDaPlanilhaVentilador.HorasEngenharia)
+                        {
+                            var auto = lin is 956 or 978 or 989 or 996 or 975;
+                            var a = "D" + lin;
+                            <label class="chk-inline" title="@(auto ? "marcado pela planilha" : "")">
+                                <input type="checkbox" disabled="@auto" checked="@(C(a).Length > 0 && C(a) != "-")" @onchange="e => Gravar(a, Marcou(e))" /> @nome
+                            </label>
+                        }
+                    </div>
+                    <small>Total: <b>@res.Auxiliares.GetValueOrDefault("Horas de engenharia (tabela)", "0") h</b> (entrada, acionamento, caixa e arranjo escolhem a coluna). Digitar as horas na coluna E substitui o total.</small>
+            }
+
+        </div>
+    };
+
+    private List<string> Helices => _precos?.Distintos('C', x => x.Id == "HELICE_DISSIPACAO") ?? new();
+
+    private static readonly string[] ChavesDoAnel = { "Anel: Ø interno [mm]", "Anel: chapa [mm]", "Anel: peso bruto [kg]", "Palhetas do rotor" };
+    private static readonly (int R, string Cel, string Nome)[] Chumbadores = { (128, "C753", "carcaça"), (129, "C757", "cavalete/base"), (130, "C761", "motor") };
+    private static readonly (string Rotulo, int Off, char Col)[] CamposCC = { ("Ø boca 1 [mm]", 2, 'C'), ("Ø boca 2 [mm]", 6, 'C') };
+    private static readonly (string Rotulo, int Off, char Col)[] CamposRR = { ("Boca 1 A [mm]", 2, 'C'), ("Boca 1 B [mm]", 2, 'E'), ("Boca 2 A [mm]", 6, 'C'), ("Boca 2 B [mm]", 6, 'E') };
+
+    private RenderFragment Transicao(int b, string titulo, (string Rotulo, int Off, char Col)[] campos) => __builder =>
+    {
+        <strong>Transição @titulo</strong>
+        <div class="pv-det-grade">
+            @foreach (var (rot, off, col) in campos) { <label>@rot @Input($"{col}{b + off}", "pv-num")</label> }
+            <label>Ângulo [°] @Input($"C{b + 9}", "pv-num")</label>
+            <label>Espessura chapa [pol] @Input($"C{b + 12}", "pv-num")</label>
+            <label>Perdas @Input($"C{b + 13}", "pv-num")</label>
+        </div>
+    };
+}

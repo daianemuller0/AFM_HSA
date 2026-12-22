@@ -50,6 +50,9 @@ public sealed class TabelaDeCustos
         return (true, $"{c.Linhas.Count} linhas de {string.Join(", ", c.Arquivos.Select(Path.GetFileName))}");
     }
 
+    /// <summary>Todas as linhas da tabela (vazia quando não carregou).</summary>
+    public IReadOnlyList<Linha> Linhas() => Carregar().Linhas;
+
     /// <summary>O R$/kg (coluna MP) do material; null = não está na tabela.</summary>
     public decimal? Material(string? id)
     {

@@ -114,7 +114,9 @@
             <div class="vc-dois">@Texto("Fornecimento (original / último)", "UltimoFornecimento", f.UltimoFornecimento, v => f.UltimoFornecimento = v)</div>
             <div class="vc-dois">@Texto("Aplicação", "Aplicacao", f.Aplicacao, v => f.Aplicacao = v)</div>
         </div>
-        @{ var tecnicos = new[] { f.Familia, f.Arranjo, f.TipoFluido, f.Entrada, f.CaixaEntrada, f.TipoPas, f.Acionamento, f.ReferenciaUsada, f.DiametroRotor, f.TempProjeto, f.PressaoProjeto, f.MotorPotencia, f.MotorRotacao }.Count(x => x.Trim().Length > 0); }
+        @if (f.Planilha is null)
+        {
+        var tecnicos = new[] { f.Familia, f.Arranjo, f.TipoFluido, f.Entrada, f.CaixaEntrada, f.TipoPas, f.Acionamento, f.ReferenciaUsada, f.DiametroRotor, f.TempProjeto, f.PressaoProjeto, f.MotorPotencia, f.MotorRotacao }.Count(x => x.Trim().Length > 0);
         <button class="vc-tecnicos-btn" aria-expanded="@_tecnicos" @onclick="() => _tecnicos = !_tecnicos">
             @(_tecnicos ? "▾" : "▸") Dados técnicos <span class="vc-sub">opcional · família, arranjo, fluido, condições de projeto e motor@(tecnicos > 0 ? $" · {tecnicos} preenchido(s)" : "")</span>
         </button>
@@ -136,8 +138,17 @@
                 @Texto("Motor: rotação [rpm]", "", f.MotorRotacao, v => f.MotorRotacao = v)
             </div>
         }
+        }
     </div>
 
+    @if (f.Planilha is not null)
+    {
+        <PlanilhaVentiladorBloco F="f" Mudou="Avisar" />
+        <EixoCuboBloco Ficha="f" Aberta="EixoAberto" Alternar="@(() => Alternar(Eixo, EixoAberto))" Mudou="Avisar" />
+    }
+    else
+    {
+    <div class="alert-warn" style="margin-bottom:10px">Esta aba está no formato antigo (linhas livres). <button class="btn-primary" style="margin-left:8px" @onclick="() => Converter(f)">Passar para o formato da planilha REV</button> <small>(a identificação e o cubo/eixo ficam; as linhas de custo recomeçam pelo escopo)</small></div>
     @* o mapa dos custos: cada bloco com o total e o que está em uso; um clique abre e leva até ele *@
     <div class="vc-mapa">
         <span class="vc-grupo" style="margin:0">Custos</span>
@@ -292,6 +303,7 @@
     }
 
     @* o escopo de fornecimento desta aba (sai no Word): recolhido, com as linhas à vista *@
+    }
     var escopo = EscopoDe(f);
     <div class="panel vc-escopo">
         <button class="vc-tecnicos-btn" aria-expanded="@_escopoAberto" @onclick="() => _escopoAberto = !_escopoAberto">
@@ -309,7 +321,7 @@
     </div>
 
     var resumo = VentiladorCentrifugo.Resumo(f);
-    @if (resumo.Count > 0)
+    @if (f.Planilha is null && resumo.Count > 0)
     {
     <div class="panel vc-resumo">
         <div class="dash-title">Resumo da tabela de custo</div>
@@ -469,6 +481,20 @@
     private async Task Campo(Action mudar)
     {
         mudar();
+        await Avisar();
+    }
+
+    private const string Eixo = "eixo";
+    private bool EixoAberto => _abertas.Contains(Eixo) || !_fechadas.Contains(Eixo);
+
+    /// <summary>Passa a aba antiga para o formato da planilha REV: as linhas livres saem; a identificação e o cubo/eixo ficam.</summary>
+    private async Task Converter(FichaVentilador f)
+    {
+        f.Planilha = new();
+        f.Linhas.Clear();
+        f.Arranjo = CalculoPlanilhaVentilador.ArranjoDe(f.Arranjo);
+        f.Entrada = f.Entrada.Trim().Length == 0 ? "Simples" : CalculoPlanilhaVentilador.EntradaDe(f.Entrada);
+        if (f.Familia.Trim().Length == 0) f.Familia = "Howden";
         await Avisar();
     }
 

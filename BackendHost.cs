@@ -102,8 +102,10 @@ public static class BackendHost
         builder.Services.AddScoped<CustosPadraoRepository>();
         builder.Services.AddScoped<FollowUpRepository>();
         // o custo padrão da empresa (tabelas BD), lido — só leitura — da planilha da rede (Custos:Planilha)
-        builder.Services.AddSingleton(new TabelaDeCustos(builder.Configuration["Custos:Planilha"] is { Length: > 0 } planilha
-            ? planilha : builder.Configuration["Custos:PastaTabelas"]));
+        var tabelaDeCustos = new TabelaDeCustos(builder.Configuration["Custos:Planilha"] is { Length: > 0 } planilha
+            ? planilha : builder.Configuration["Custos:PastaTabelas"]);
+        PrecosDoVentilador.Configurar(tabelaDeCustos);   // a aba de ventilador (formato REV.xlsm) usa a mesma tabela
+        builder.Services.AddSingleton(tabelaDeCustos);
         builder.Services.AddScoped<VisitRepository>();
         builder.Services.AddScoped<OfferRepository>();
         builder.Services.AddScoped<OppOverrideRepository>();

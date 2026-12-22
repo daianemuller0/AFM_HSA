@@ -50,6 +50,12 @@ public sealed class FichaVentilador
 
     /// <summary>O cubo e o eixo, calculados pelas medidas como na planilha (<see cref="CalculoEixoCubo"/>).</summary>
     public EixoCubo EixoCubo { get; set; } = new();
+
+    /// <summary>
+    /// A aba no formato da planilha REV.xlsm ("ITEM (1 Cent)"): as células de entrada.
+    /// null = ficha antiga (linhas livres); as novas nascem com ela.
+    /// </summary>
+    public PlanilhaVentilador? Planilha { get; set; }
 }
 
 /// <summary>Uma linha de custo da ficha (uma linha da planilha).</summary>
@@ -227,7 +233,11 @@ public static class VentiladorCentrifugo
 
     public static decimal ValorDaHora(string recurso) => Recursos.FirstOrDefault(x => Textos.Igual(x.Nome, recurso)).ValorHora;
 
-    public static FichaVentilador Nova() => new() { Linhas = LinhasPadrao() };
+    /// <summary>Uma aba nova, no formato da planilha REV.xlsm ("ITEM (1 Cent)").</summary>
+    public static FichaVentilador Nova() => new() { Planilha = new(), Entrada = "Simples", Familia = "Howden", Arranjo = "Arranjo 1" };
+
+    /// <summary>Uma aba no formato antigo (linhas livres).</summary>
+    public static FichaVentilador NovaAntiga() => new() { Linhas = LinhasPadrao() };
 
     /// <summary>Uma linha nova (o "extra" da planilha), com o jeito do bloco.</summary>
     public static LinhaVentilador LinhaNova(string secao)
@@ -297,14 +307,18 @@ public static class VentiladorCentrifugo
     public static decimal TotalDaSecao(FichaVentilador f, string secao) => f.Linhas.Where(l => l.Secao == secao).Sum(l => Total(f, l));
 
     /// <summary>O custo da aba: as linhas + o cubo e o eixo (calculados pelas medidas).</summary>
-    public static decimal TotalGeral(FichaVentilador f) => f.Linhas.Sum(l => Total(f, l)) + CalculoEixoCubo.Total(f);
+    public static decimal TotalGeral(FichaVentilador f) => f.Planilha is not null
+        ? (decimal)Math.Round(CalculoPlanilhaVentilador.Calcular(f, PrecosDoVentilador.Atual()).Total, 2)
+        : f.Linhas.Sum(l => Total(f, l)) + CalculoEixoCubo.Total(f);
 
     /// <summary>O custo de um ventilador (o total ÷ a quantidade): o custo unitário do item na proposta.</summary>
     public static decimal PorVentiladorDe(FichaVentilador f) => Math.Round(TotalGeral(f) / Math.Max(f.Quantidade, 1), 2);
 
     /// <summary>O resumo da planilha (linhas 219–241): categoria × tipo de custo.</summary>
-    public static List<(string Categoria, string Tipo, decimal Total)> Resumo(FichaVentilador f) =>
-        f.Linhas.Select(l => (l.Categoria, l.Tipo, t: Total(f, l)))
+    public static List<(string Categoria, string Tipo, decimal Total)> Resumo(FichaVentilador f) => f.Planilha is not null
+        ? CalculoPlanilhaVentilador.Calcular(f, PrecosDoVentilador.Atual()).Resumo.Where(r => r.Total != 0)
+            .Select(r => (r.Item, r.Tipo == "*" ? "PC" : r.Tipo, (decimal)Math.Round(r.Total, 2))).ToList()
+        : f.Linhas.Select(l => (l.Categoria, l.Tipo, t: Total(f, l)))
             .Concat(f.EixoCubo.TemAlgo ? CalculoEixoCubo.Calcular(f).Linhas.Select(l => (l.Categoria, l.Tipo, t: l.Total)) : Enumerable.Empty<(string Categoria, string Tipo, decimal t)>())
             .Where(x => x.t != 0m)
             .GroupBy(x => (x.Categoria, x.Tipo))
@@ -340,6 +354,7 @@ public static class VentiladorCentrifugo
     public static FichaVentilador Copia(FichaVentilador f)
     {
         var c = JsonSerializer.Deserialize<FichaVentilador>(JsonSerializer.Serialize(f, Json), Json)!;
+        // a cópia leva as entradas da planilha (Celulas/Valores) junto: a serialização copia os dicionários
         foreach (var l in c.Linhas) l.Id = Guid.NewGuid().ToString("N")[..10];
         return c;
     }
