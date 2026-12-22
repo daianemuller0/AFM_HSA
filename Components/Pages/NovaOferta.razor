@@ -1153,6 +1153,16 @@ else
                 @if (pendentes > 0) { <span class="it-pend">@pendentes sem custo</span> }
                 <span>custo <strong>@Cu(custoItens)</strong></span>
                 <span>proposta <strong>@Venda(_items.Sum(x => x.TotalPrice))</strong></span>
+                @{ var podemMeta = _items.Count(PodeUsarMeta); var naMeta = _items.Count(NaMeta); }
+                @if (podemMeta > 0)
+                {
+                    <button class="btn-ghost it-meta-todos" title="Põe na meta todos os itens com preço acima dela; os outros não mudam e a margem da proposta é recalculada" @onclick="() => UsarMetaEmTodos(true)">usar preço meta em todos (@podemMeta)</button>
+                }
+                @if (naMeta > 0)
+                {
+                    <span class="it-meta-on">@naMeta na meta</span>
+                    <button class="btn-link" @onclick="() => UsarMetaEmTodos(false)">voltar todos ao pricing</button>
+                }
             </div>
             <label class="it-frete" id="f-frete" title="O frete entra no custo de cada item, na proporção da participação dele no custo (custo × quantidade): quem custa mais recebe mais">
                 Frete (@Rc)
@@ -1297,7 +1307,19 @@ else
                                 </td>
                                 <td class="right g-custo" title="@(custoIt is decimal ctt ? $"total com frete, TA e contenção · {N2(ctt)} un." : "")">@(custoIt is decimal ct ? N2(ct * it.Quantity) : "—")</td>
                                 <td class="right g-venda">@(it.UnitPrice > 0 ? V(it.UnitPrice) : "—")
-                                    @if (it.PrecoMeta > 0) { <div class="it-sub" title="preço meta (unitário)">meta @V(it.PrecoMeta)</div> }
+                                    @if (it.PrecoMeta > 0)
+                                    {
+                                        <div class="it-sub" title="preço meta (unitário)">meta @V(it.PrecoMeta)
+                                            @if (NaMeta(it))
+                                            {
+                                                <button class="btn-link it-meta-on" title="No preço meta (o pricing daria @V(PrecoCalculado(it))). Clique para voltar ao preço do pricing." @onclick="() => UsarPrecoMeta(it, false)" @onclick:stopPropagation="true">✓ na meta</button>
+                                            }
+                                            else if (PodeUsarMeta(it))
+                                            {
+                                                <button class="btn-link it-meta-usar" title="Pôr o preço deste item na meta (os outros não mudam; a margem da proposta é recalculada)" @onclick="() => UsarPrecoMeta(it, true)" @onclick:stopPropagation="true">usar meta</button>
+                                            }
+                                        </div>
+                                    }
                                     @if (RefPrecoDo(it) is { } rp)
                                     {
                                         <div class="it-sub it-ref-venda @(rp.NumeroAf.Trim().Length > 0 ? "vendido" : "")"

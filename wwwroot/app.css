@@ -2282,3 +2282,6 @@ tr.td-editando td { background: #f0f7ff; }
 }
 .it-composicao .na-meta { color: #047857; font-weight: 600; font-size: 12px; }
 .it-composicao .btn-meta { padding: 3px 10px; font-size: 12px; }
+.it-meta-usar { font-size: 11px; font-weight: 600; margin-left: 4px; padding: 0 2px; }
+.it-meta-on { font-size: 11px; font-weight: 600; color: #047857 !important; margin-left: 4px; }
+.it-meta-todos { padding: 3px 10px; font-size: 12px; }

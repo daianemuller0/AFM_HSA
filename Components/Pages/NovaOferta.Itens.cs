@@ -241,6 +241,22 @@ public partial class NovaOferta
         return desconto;
     }
 
+    /// <summary>O item está no preço meta (abaixo do que o pricing daria).</summary>
+    private bool NaMeta(CommercialOfferItem it) => it != _itemDemais && it.PrecoNaMeta && it.PrecoMeta > 0m && it.PrecoMeta < PrecoCalculado(it);
+
+    /// <summary>O item tem meta abaixo do preço calculado e ainda não está nela.</summary>
+    private bool PodeUsarMeta(CommercialOfferItem it) => it != _itemDemais && !NaMeta(it) && it.PrecoMeta > 0m && it.UnitPrice > it.PrecoMeta + 0.01m;
+
+    private void UsarMetaEmTodos(bool usar)
+    {
+        foreach (var it in _items.Where(i => usar ? PodeUsarMeta(i) : i.PrecoNaMeta).ToList())
+        {
+            it.PrecoNaMeta = usar;
+            if (usar) { it.TaManual = false; it.CustoTa = 0m; }
+        }
+        AtualizarPrecos();
+    }
+
     private void UsarPrecoMeta(CommercialOfferItem it, bool usar)
     {
         it.PrecoNaMeta = usar;
